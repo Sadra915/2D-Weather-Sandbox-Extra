@@ -1349,8 +1349,9 @@ var dryLapse;
 const timePerIteration = 0.00008; // in hours (0.00008 = 0.288 sec, at 40m cell size that means the speed of light & sound = 138.88 m/s = 500 km/h)
 const REALTIME_ITERS_PER_MS = 1.0 / (timePerIteration * 3600 * 1000); // iterations per real ms at 1:1 sim speed
 const REALTIME_MAX_CATCHUP_MS = 2000; // cap lag catch-up so a long stall does not burst the sim forward
-// Must match shaders: uniform vec4 initial_Tv[126] and sounding profiles (126*4).
+// Shared vertical profile sample count; advection profiles are stored in a float texture.
 const SIM_PROFILE_SAMPLES = 504;
+const ADVECTION_PROFILE_TEXTURE_UNIT = 4;
 const TARGET_FRAME_MS = 28;
 
 var NUM_DROPLETS;
@@ -2604,6 +2605,8 @@ function buildReferencePressureProfile(initialT)
 }
 
 var refProfileTexture = null;
+var advectionProfileTexture = null;
+var initialAdvectionTemperatureProfile = null;
 var pressureRowMeanTexture = null;
 var pressureRowMeanFrameBuff = null;
 var pressureRowMeanReader = null;
@@ -2637,6 +2640,67 @@ function uploadRefProfileTexture()
   gl.bindTexture(gl.TEXTURE_2D, refProfileTexture);
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, 1, gl.RGBA, gl.FLOAT, data);
   gl.bindTexture(gl.TEXTURE_2D, prevBinding);
+}
+
+/**
+ * Upload initial temperature and sounding columns as 504 RGBA32F texels.
+ * R = initial potential temperature, G = sounding temperature,
+ * B = sounding moisture capacity, A = sounding vertical velocity.
+ * This replaces 504 fragment uniform vectors in the advection shader.
+ */
+function uploadAdvectionProfileTexture(initialT)
+{
+  if (initialT)
+    initialAdvectionTemperatureProfile = initialT;
+  if (!gl || !initialAdvectionTemperatureProfile ||
+      !realWorldSounding_T || !realWorldSounding_W || !realWorldSounding_Vel)
+    return;
+
+  const n = SIM_PROFILE_SAMPLES;
+  const data = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const t0 = initialAdvectionTemperatureProfile[i];
+    const t1 = realWorldSounding_T[i];
+    const w = realWorldSounding_W[i];
+    const v = realWorldSounding_Vel[i];
+    const o = i * 4;
+    data[o] = Number.isFinite(t0) ? t0 : 0;
+    data[o + 1] = Number.isFinite(t1) ? t1 : 0;
+    data[o + 2] = Number.isFinite(w) ? w : 0;
+    data[o + 3] = Number.isFinite(v) ? v : 0;
+  }
+
+  const previousActiveTexture = gl.getParameter(gl.ACTIVE_TEXTURE);
+  gl.activeTexture(gl.TEXTURE0 + ADVECTION_PROFILE_TEXTURE_UNIT);
+  const previousBinding = gl.getParameter(gl.TEXTURE_BINDING_2D);
+  try {
+    if (!advectionProfileTexture) {
+      advectionProfileTexture = gl.createTexture();
+      if (!advectionProfileTexture)
+        return;
+      gl.bindTexture(gl.TEXTURE_2D, advectionProfileTexture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, n, 1);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, advectionProfileTexture);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, 1, gl.RGBA, gl.FLOAT, data);
+  } finally {
+    gl.bindTexture(gl.TEXTURE_2D, previousBinding);
+    gl.activeTexture(previousActiveTexture);
+  }
+}
+
+/** Bind the profile texture on the advection shader's reserved texture unit. */
+function bindAdvectionProfileTexture()
+{
+  if (!advectionProfileTexture)
+    return;
+  gl.activeTexture(gl.TEXTURE0 + ADVECTION_PROFILE_TEXTURE_UNIT);
+  gl.bindTexture(gl.TEXTURE_2D, advectionProfileTexture);
+  gl.activeTexture(gl.TEXTURE3);
 }
 
 /** Whole-hPa isobar spacing giving about guiControls.isobarCount lines from the surface to the model top. */
@@ -10741,10 +10805,7 @@ function updateSoundingUniforms()
     return s && Number.isFinite(s.vel) ? s.vel : 0.01;
   });
   
-  gl.useProgram(advectionProgram);
-  gl.uniform4fv(gl.getUniformLocation(advectionProgram, 'realWorldSounding_Tv'), realWorldSounding_T);
-  gl.uniform4fv(gl.getUniformLocation(advectionProgram, 'realWorldSounding_Wv'), realWorldSounding_W);
-  gl.uniform4fv(gl.getUniformLocation(advectionProgram, 'realWorldSounding_Velv'), realWorldSounding_Vel);
+  uploadAdvectionProfileTexture();
 }
 
 function updateSoundingPreview(soundingData)
@@ -12800,6 +12861,7 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
       gl.useProgram(skyBackgroundDisplayProgram);
       gl.uniform3f(uloc_sky_planePos, normXpos, normYpos, this.directionIsLeft ? this.phys.angle : -this.phys.angle);
       gl.useProgram(advectionProgram);
+      bindAdvectionProfileTexture();
       gl.uniform4f(uloc_adv_airplaneValues, normXpos, normYpos, this.throttle, this.#framesSinceCrash > 0 ? 1.0 : (zPressed ? -1.0 : 0.0));
       gl.useProgram(skyBackgroundDisplayProgram);
 
@@ -13190,6 +13252,7 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
     gl.uniform1f(gl.getUniformLocation(boundaryProgram, 'soilMoistureCap'), cap);
     if (typeof advectionProgram !== 'undefined' && advectionProgram) {
       gl.useProgram(advectionProgram);
+      bindAdvectionProfileTexture();
       gl.uniform1f(gl.getUniformLocation(advectionProgram, 'soilMoistureCap'), cap);
     }
   }
@@ -13221,11 +13284,13 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
     gl.uniform1f(gl.getUniformLocation(lightingProgram, 'waterGreenHouseEffect'), guiControls.waterGreenHouseEffect);
     gl.uniform1f(gl.getUniformLocation(lightingProgram, 'IR_rate'), guiControls.IR_rate);
     gl.useProgram(advectionProgram);
+    bindAdvectionProfileTexture();
     gl.uniform1f(gl.getUniformLocation(advectionProgram, 'evapHeat'), guiControls.evapHeat);
     gl.uniform1f(gl.getUniformLocation(advectionProgram, 'meltingHeat'), guiControls.meltingHeat);
     gl.useProgram(boundaryProgram);
     gl.uniform1f(gl.getUniformLocation(boundaryProgram, 'meltingHeat'), guiControls.meltingHeat);
     gl.useProgram(advectionProgram);
+    bindAdvectionProfileTexture();
     gl.uniform1f(gl.getUniformLocation(advectionProgram, 'condensationRate'), guiControls.condensationRate);
     gl.uniform1f(gl.getUniformLocation(advectionProgram, 'cloudEvaporationRate'),
       guiControls.cloudEvaporationRate != null ? guiControls.cloudEvaporationRate : 0.08);
@@ -13542,6 +13607,7 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
     fluidParams_folder.add(guiControls, 'globalDrying', 0.0, 0.0001, 0.000001)
       .onChange(function() {
         gl.useProgram(advectionProgram);
+        bindAdvectionProfileTexture();
         gl.uniform1f(gl.getUniformLocation(advectionProgram, 'globalDrying'), guiControls.globalDrying);
       })
       .name('Global Drying');
@@ -13549,6 +13615,7 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
     fluidParams_folder.add(guiControls, 'globalHeating', -0.001, 0.001, 0.00001)
       .onChange(function() {
         gl.useProgram(advectionProgram);
+        bindAdvectionProfileTexture();
         gl.uniform1f(gl.getUniformLocation(advectionProgram, 'globalHeating'), guiControls.globalHeating);
       })
       .name('Global Heating');
@@ -13557,6 +13624,7 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
     fluidParams_folder.add(guiControls, 'soundingForcing', 0, 1.0, 0.01)
       .onChange(function() {
         gl.useProgram(advectionProgram);
+        bindAdvectionProfileTexture();
         gl.uniform1f(gl.getUniformLocation(advectionProgram, 'soundingForcing'), guiControls.soundingForcing);
       })
       .name('Sounding Forcing');
@@ -13564,6 +13632,7 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
     fluidParams_folder.add(guiControls, 'globalEffectsEndAlt', 0, guiControls.simHeight, 10)
       .onChange(function() {
         gl.useProgram(advectionProgram);
+        bindAdvectionProfileTexture();
         if (guiControls.globalEffectsEndAlt < guiControls.globalEffectsStartAlt) {
           guiControls.globalEffectsStartAlt = guiControls.globalEffectsEndAlt;
           gl.uniform1f(gl.getUniformLocation(advectionProgram, 'globalEffectsStartAlt'), guiControls.globalEffectsStartAlt / guiControls.simHeight);
@@ -13576,6 +13645,7 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
     fluidParams_folder.add(guiControls, 'globalEffectsStartAlt', 0, guiControls.simHeight, 10)
       .onChange(function() {
         gl.useProgram(advectionProgram);
+        bindAdvectionProfileTexture();
         if (guiControls.globalEffectsStartAlt > guiControls.globalEffectsEndAlt) {
           guiControls.globalEffectsEndAlt = guiControls.globalEffectsStartAlt;
           gl.uniform1f(gl.getUniformLocation(advectionProgram, 'globalEffectsEndAlt'), guiControls.globalEffectsEndAlt / guiControls.simHeight);
@@ -13649,6 +13719,7 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
         }
         if (advectionProgram) {
           gl.useProgram(advectionProgram);
+          bindAdvectionProfileTexture();
           const loc = gl.getUniformLocation(advectionProgram, 'allowCaves');
           if (loc)
             gl.uniform1i(loc, cavesOn);
@@ -13783,6 +13854,7 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
     water_folder.add(guiControls, 'waterTemperature', 0.0, 100.0, 0.1)
       .onChange(function() {
         gl.useProgram(advectionProgram);
+        bindAdvectionProfileTexture();
         gl.uniform1f(gl.getUniformLocation(advectionProgram, 'waterTemperature'), CtoK(guiControls.waterTemperature));
         gl.useProgram(lightingProgram);
         gl.uniform1f(gl.getUniformLocation(lightingProgram, 'waterTemperature'), CtoK(guiControls.waterTemperature));
@@ -13792,6 +13864,7 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
     water_folder.add(guiControls, 'maxWaterTemperatureC', 40.0, 100.0, 1.0)
       .onChange(function() {
         gl.useProgram(advectionProgram);
+        bindAdvectionProfileTexture();
         gl.uniform1f(gl.getUniformLocation(advectionProgram, 'maxWaterTemperatureC'), guiControls.maxWaterTemperatureC);
         gl.useProgram(boundaryProgram);
         gl.uniform1f(gl.getUniformLocation(boundaryProgram, 'maxWaterTemperatureC'), guiControls.maxWaterTemperatureC);
@@ -13843,6 +13916,7 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
 
     water_folder.add(guiControls, 'enableGlacierFormation').name('Enable Glacier Formation').onChange(function() {
       gl.useProgram(advectionProgram);
+      bindAdvectionProfileTexture();
       gl.uniform1f(gl.getUniformLocation(advectionProgram, 'enableGlacierFormation'), guiControls.enableGlacierFormation ? 1.0 : 0.0);
     });
     water_folder.add(guiControls, 'enableGlacierMelting').name('Enable Glacier Melting').onChange(function() {
@@ -13876,6 +13950,7 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
     water_folder.add(guiControls, 'evapHeat', 0.0, 5.0, 0.1)
       .onChange(function() {
         gl.useProgram(advectionProgram);
+        bindAdvectionProfileTexture();
         gl.uniform1f(gl.getUniformLocation(advectionProgram, 'evapHeat'), guiControls.evapHeat);
         gl.useProgram(precipitationProgram);
         gl.uniform1f(gl.getUniformLocation(precipitationProgram, 'evapHeat'), guiControls.evapHeat);
@@ -13886,6 +13961,7 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
     water_folder.add(guiControls, 'meltingHeat', 0.0, 5.0, 0.1)
       .onChange(function() {
         gl.useProgram(advectionProgram);
+        bindAdvectionProfileTexture();
         gl.uniform1f(gl.getUniformLocation(advectionProgram, 'meltingHeat'), guiControls.meltingHeat);
         gl.uniform1f(gl.getUniformLocation(boundaryProgram, 'meltingHeat'), guiControls.meltingHeat);
         gl.useProgram(precipitationProgram);
@@ -13895,6 +13971,7 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
     water_folder.add(guiControls, 'condensationRate', 0.00001, 0.020, 0.001)
       .onChange(function() {
         gl.useProgram(advectionProgram);
+        bindAdvectionProfileTexture();
         gl.uniform1f(gl.getUniformLocation(advectionProgram, 'condensationRate'), guiControls.condensationRate);
       })
       .listen()
@@ -13902,6 +13979,7 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
     water_folder.add(guiControls, 'cloudEvaporationRate', 0.001, 0.40, 0.001)
       .onChange(function() {
         gl.useProgram(advectionProgram);
+        bindAdvectionProfileTexture();
         gl.uniform1f(gl.getUniformLocation(advectionProgram, 'cloudEvaporationRate'), guiControls.cloudEvaporationRate);
       })
       .listen()
@@ -25860,7 +25938,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
 
 
   // generate sounding data for forcing in sim
-  // 504 slots always span the full column so Y>503 (shader uniform cap) cannot OOB.
+  // 504 slots always span the full column; advection reads the values from a float texture.
 
   realWorldSounding_T = new Float32Array(SIM_PROFILE_SAMPLES);
   realWorldSounding_W = new Float32Array(SIM_PROFILE_SAMPLES);
@@ -25911,6 +25989,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
 
   buildReferencePressureProfile(initial_T);
   uploadRefProfileTexture();
+  uploadAdvectionProfileTexture(initial_T);
   setupPressureRowMeanTarget();
 
   // Set constant uniforms
@@ -25963,6 +26042,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   gl.uniform1i(gl.getUniformLocation(copyHeightToSunColumnProgram, 'sunColumnTex'), 1);
 
   gl.useProgram(advectionProgram);
+  bindAdvectionProfileTexture();
   gl.uniform1i(gl.getUniformLocation(advectionProgram, 'baseTex'), 0);
   gl.uniform1i(gl.getUniformLocation(advectionProgram, 'waterTex'), 1);
   gl.uniform1i(gl.getUniformLocation(advectionProgram, 'wallTex'), 2);
@@ -25971,7 +26051,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   gl.uniform2f(gl.getUniformLocation(advectionProgram, 'resolution'), sim_res_x, sim_res_y);
   // gl.uniform1fv(
   // gl.getUniformLocation(advectionProgram, 'initial_T'), initial_T);
-  gl.uniform4fv(gl.getUniformLocation(advectionProgram, 'initial_Tv'), initial_T);
+  gl.uniform1i(gl.getUniformLocation(advectionProgram, 'simProfileTex'), ADVECTION_PROFILE_TEXTURE_UNIT);
   gl.uniform1f(gl.getUniformLocation(advectionProgram, 'dryLapse'), dryLapse);
   gl.uniform1f(gl.getUniformLocation(advectionProgram, 'waterTemperature'),
                CtoK(guiControls.waterTemperature)); // can be changed by GUI input
@@ -25979,9 +26059,6 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   gl.uniform1f(gl.getUniformLocation(advectionProgram, 'enableGlacierFormation'), guiControls.enableGlacierFormation ? 1.0 : 0.0);
   gl.uniform1i(gl.getUniformLocation(advectionProgram, 'allowCaves'), guiControls.allowCaves ? 1 : 0);
 
-  gl.uniform4fv(gl.getUniformLocation(advectionProgram, 'realWorldSounding_Tv'), realWorldSounding_T);
-  gl.uniform4fv(gl.getUniformLocation(advectionProgram, 'realWorldSounding_Wv'), realWorldSounding_W);
-  gl.uniform4fv(gl.getUniformLocation(advectionProgram, 'realWorldSounding_Velv'), realWorldSounding_Vel);
 
   gl.useProgram(pressureProgram);
   gl.uniform1i(gl.getUniformLocation(pressureProgram, 'baseTex'), 0);
@@ -26005,6 +26082,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
                Number(guiControls.coriolisStrength) || 0.0);
 
   gl.useProgram(advectionProgram);
+  bindAdvectionProfileTexture();
   gl.uniform1i(gl.getUniformLocation(advectionProgram, 'brushOnlyMode'), 0);
 
   gl.useProgram(vorticityProgram);
@@ -26040,6 +26118,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   gl.uniform4fv(gl.getUniformLocation(boundaryProgram, 'initial_Tv'), initial_T);
   gl.uniform1i(gl.getUniformLocation(boundaryProgram, 'allowCaves'), guiControls.allowCaves ? 1 : 0);
   gl.useProgram(advectionProgram);
+  bindAdvectionProfileTexture();
   gl.uniform1i(gl.getUniformLocation(advectionProgram, 'allowCaves'), guiControls.allowCaves ? 1 : 0);
   gl.useProgram(boundaryProgram);
   gl.uniform1f(gl.getUniformLocation(boundaryProgram, 'meltingHeat'), guiControls.meltingHeat);
@@ -26064,6 +26143,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   gl.uniform1f(gl.getUniformLocation(boundaryProgram, 'soilMoistureCap'),
                effectiveSoilMoistureCapJs());
   gl.useProgram(advectionProgram);
+  bindAdvectionProfileTexture();
   gl.uniform1f(gl.getUniformLocation(advectionProgram, 'soilMoistureCap'),
                effectiveSoilMoistureCapJs());
   gl.useProgram(boundaryProgram);
@@ -30739,6 +30819,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
       }
       unbindSimAttachmentSamplers();
       gl.useProgram(advectionProgram);
+      bindAdvectionProfileTexture();
       gl.uniform1i(uloc_adv_userInputType, pass.inputType);
       gl.uniform4f(uloc_adv_userInputValues, pass.x, pass.y, pass.intensity, pass.brushSize * 0.5);
       gl.uniform2f(uloc_adv_userInputMove, pass.moveX || 0, pass.moveY || 0);
@@ -30788,6 +30869,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
     }
     if (uloc_adv_brushOnlyMode) {
       gl.useProgram(advectionProgram);
+      bindAdvectionProfileTexture();
       gl.uniform1i(uloc_adv_brushOnlyMode, 0);
       gl.uniform1i(uloc_adv_userInputType, -1);
     }
@@ -30820,6 +30902,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
       }
       unbindSimAttachmentSamplers();
       gl.useProgram(advectionProgram);
+      bindAdvectionProfileTexture();
       gl.uniform1i(uloc_adv_userInputType, pass.inputType);
       gl.uniform4f(uloc_adv_userInputValues, pass.x, pass.y, pass.intensity, pass.brushSize * 0.5);
       gl.uniform2f(uloc_adv_userInputMove, pass.moveX || 0, pass.moveY || 0);
@@ -30855,6 +30938,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
     }
     if (uloc_adv_brushOnlyMode) {
       gl.useProgram(advectionProgram);
+      bindAdvectionProfileTexture();
       gl.uniform1i(uloc_adv_brushOnlyMode, 0);
       gl.uniform1i(uloc_adv_userInputType, -1);
     }
@@ -31680,6 +31764,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     gl.useProgram(advectionProgram);
+    bindAdvectionProfileTexture();
     gl.uniform1f(uloc_adv_iterNum, iterNum);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, baseTexture_0);
@@ -31724,6 +31809,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
     unbindSimAttachmentSamplers();
     gl.viewport(0, 0, sim_res_x, sim_res_y);
     gl.useProgram(advectionProgram);
+    bindAdvectionProfileTexture();
     if (uloc_adv_brushOnlyMode)
       gl.uniform1i(uloc_adv_brushOnlyMode, 1);
     gl.uniform1f(uloc_adv_iterNum, iterNum);
@@ -31742,6 +31828,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
 
     if (uloc_adv_brushOnlyMode) {
       gl.useProgram(advectionProgram);
+      bindAdvectionProfileTexture();
       gl.uniform1i(uloc_adv_brushOnlyMode, 0);
     }
     if (guiControls.allowCaves && isTerrainSculptInputType(brushInputType))
@@ -32408,6 +32495,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
       // gl.clear(gl.COLOR_BUFFER_BIT);
       gl.disable(gl.BLEND);
       gl.useProgram(advectionProgram);
+      bindAdvectionProfileTexture();
 
       var inputType = -1;
       var brushPosXinSim = -2.0;
@@ -32744,6 +32832,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
             // calc and apply advection (always run when painting so tools work)
             if (!guiControls.skipAdvection || (leftMousePressed && inputType > 0) || isPaintingCustomBrushTool()) {
               gl.useProgram(advectionProgram);
+              bindAdvectionProfileTexture();
               gl.uniform1f(uloc_adv_iterNum, iterNum);
               gl.uniform1i(uloc_adv_wrapHorizontally, guiControls.wrapHorizontally);
               if (leftMousePressed && inputType > 0)
