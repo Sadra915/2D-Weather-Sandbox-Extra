@@ -41,7 +41,6 @@
         ['TOOL_VEG_GRASS', '🌿 علفزار'],
         ['TOOL_VEG_FOREST', '🌲 جنگل سوزنی'],
         ['TOOL_VEG_FOREST2', '🌳 جنگل برگ‌ریز'],
-        ['TOOL_VEGETATION', '🌿 پوشش گیاهی'],
         ['TOOL_WALL_SNOW', '❄️ برف']
       ]
     },
