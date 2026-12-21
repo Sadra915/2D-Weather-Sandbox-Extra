@@ -226,7 +226,7 @@
   }
 
   function init() {
-    if (!document.body || byId('wsMobileDock')) return;
+    if (!document.body || byId('wsMobileDock') || !window.matchMedia('(max-width: 900px), (pointer: coarse)').matches) return;
     localizeHome();
     // With no drawing tool selected, one-finger movement should navigate the map.
     window.WS_MOBILE_NAV_MODE = true;
@@ -289,4 +289,8 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();
+  // If a tablet/browser is resized into the mobile breakpoint, mount controls once.
+  window.addEventListener('resize', () => {
+    if (!byId('wsMobileDock')) init();
+  }, { passive: true });
 })();
