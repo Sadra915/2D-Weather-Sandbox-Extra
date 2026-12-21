@@ -162,7 +162,8 @@
     const canvas = byId('mainCanvas');
     const dock = byId('wsMobileDock');
     if (!dock) return;
-    const running = !!canvas && getComputedStyle(canvas).display !== 'none' && canvas.width > 0 && canvas.height > 0;
+    const setupMode = typeof window.SETUP_MODE === 'boolean' ? window.SETUP_MODE : true;
+    const running = !!canvas && !setupMode && getComputedStyle(canvas).display !== 'none' && canvas.width > 0 && canvas.height > 0;
     dock.classList.toggle('is-visible', running);
 
     const controls = window.guiControls;
