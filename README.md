@@ -2,9 +2,9 @@
 
 ## Play online
 
-**[Play here](https://weatherin2d.github.io/2D-Weather-Sandbox-Extra/)** — runs in your browser, no install.
+**[Play the simulation](https://sadra915.github.io/2D-Weather-Sandbox-Extra/)** — browser version of this fork; GitHub Pages must be enabled once in Settings → Pages.
 
-Multiplayer co-op is still **work-in-progress** (may be laggy or glitchy). For local multiplayer testing, run `npm start` and share your LAN URL.
+Multiplayer co-op is still **work-in-progress** (may be laggy or glitchy). The single-player weather simulation is the primary experience. For local multiplayer testing, run `npm start` and share your LAN URL.
 
 This is a fork of 2D Weather Sandbox. It is provided as-is; behavior may differ from upstream.
 
@@ -155,10 +155,10 @@ The game is hosted on **GitHub Pages** so it stays free and does not depend on R
 
 1. Push to GitHub (`main` branch).
 2. In the repo go to **Settings → Pages** → Source: **GitHub Actions** (the included [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) deploys automatically on push to `main`).
-3. When the workflow finishes, open **https://weatherin2d.github.io/2D-Weather-Sandbox-Extra/**
-4. In repo **Settings → General → Website**, set the URL to the same GitHub Pages link.
+3. When the workflow finishes, open **https://sadra915.github.io/2D-Weather-Sandbox-Extra/**
+4. In this fork, set **Settings → General → Website** to `https://sadra915.github.io/2D-Weather-Sandbox-Extra/`.
 
-[`network/config.js`](network/config.js) and [`package.json`](package.json) `homepage` already point at this URL for local copies and the “Open in browser” button.
+[`network/config.js`](network/config.js) and [`package.json`](package.json) `homepage` point at this fork's URL for local copies and the “Open in browser” button.
 
 ### Optional: Render (multiplayer relay)
 
