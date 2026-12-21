@@ -25,7 +25,7 @@
     <script type="text/javascript" src="js/settlementAtlas.js?v=adreno-profile-texture-20261221"></script>
     <script type="text/javascript" src="js/terrainGen.js?v=adreno-profile-texture-20261221"></script>
     <script type="text/javascript" src="js/scenarios.js?v=adreno-profile-texture-20261221"></script>
-    <script type="text/javascript" src="network/config.js?v=render-static-20261221"></script>
+    <script type="text/javascript" src="network/config.js?v=github-pages-main-20261221"></script>
     <script type="text/javascript" src="network/protocol.js?v=adreno-profile-texture-20261221"></script>
     <script type="text/javascript" src="network/transport.js?v=adreno-profile-texture-20261221"></script>
     <script type="text/javascript" src="network/session.js?v=adreno-profile-texture-20261221"></script>
@@ -43,7 +43,7 @@
     <script type="text/javascript" src="shaderMenu/shaderRuntime.js?v=adreno-profile-texture-20261221"></script>
     <script type="text/javascript" src="shaderMenu/shaderMenu.js?v=adreno-profile-texture-20261221"></script>
     <script type="text/javascript" src="aviationTraffic.js?v=adreno-profile-texture-20261221"></script>
-    <script type="text/javascript" src="app.js?v=adreno-fullquality-20261221"></script>
+    <script type="text/javascript" src="app.js?v=github-pages-startfix-20261221"></script>
     <link rel="shortcut icon" type="image/x-icon" href="favicon.ico?v=adreno-profile-texture-20261221">
     <link rel="stylesheet" href="styles/overlays.css?v=adreno-profile-texture-20261221">
     <style>
@@ -1635,7 +1635,47 @@
             <small style="display:block; max-width: 720px; margin-bottom: 12px; opacity:0.85;">
                 Resamples the saved weather and terrain instead of starting over. Simulation height sets the top altitude; leave unchecked to load the save unchanged.
             </small>
-            <input type="button" id="mpCreateSimBtn" value="Create New Simulation" onclick="loadData()" />
+            <input type="button" id="mpCreateSimBtn" value="Create New Simulation" onclick="startWeatherSandboxFromMenu()" />
+            <p id="startupActionStatus" role="status" aria-live="polite" style="display:none;max-width:720px;margin:10px 0;padding:10px 12px;border:1px solid rgba(168,218,220,.45);border-radius:8px;background:rgba(0,20,30,.72);color:#eaf6ff;font-size:14px;"></p>
+            <script>
+                window.startWeatherSandboxFromMenu = function() {
+                    var btn = document.getElementById('mpCreateSimBtn');
+                    var status = document.getElementById('startupActionStatus');
+                    function show(message) {
+                        if (status) { status.textContent = message; status.style.display = 'block'; }
+                    }
+                    if (!btn) return;
+                    if (typeof window.loadData !== 'function') {
+                        show('Startup script did not load. Reload this page and check the GitHub Pages version.');
+                        return;
+                    }
+                    if (btn.dataset.starting === 'true') return;
+                    btn.dataset.starting = 'true';
+                    btn.disabled = true;
+                    btn.value = 'Initializing simulation…';
+                    show('Initializing WebGL and loading the weather simulation…');
+                    try {
+                        var result = window.loadData();
+                        Promise.resolve(result).then(function() {
+                            if (!document.getElementById('IntroScreen')) return;
+                            btn.disabled = false;
+                            btn.value = 'Retry simulation';
+                            btn.dataset.starting = 'false';
+                            show('Initialization stopped before the simulation started. Check the loading error message, then retry.');
+                        }).catch(function(error) {
+                            btn.disabled = false;
+                            btn.value = 'Retry simulation';
+                            btn.dataset.starting = 'false';
+                            show('Startup failed: ' + (error && error.message ? error.message : String(error)));
+                        });
+                    } catch (error) {
+                        btn.disabled = false;
+                        btn.value = 'Retry simulation';
+                        btn.dataset.starting = 'false';
+                        show('Startup failed: ' + (error && error.message ? error.message : String(error)));
+                    }
+                };
+            </script>
             <div id="homeStartupPresets" class="home-startup-presets">
                 <button type="button" id="homeUltraRealisticBtn" class="home-preset-btn" aria-pressed="true">Photorealistic display: ON</button>
                 <button type="button" id="homePerformanceModeBtn" class="home-preset-btn" aria-pressed="false">Enable performance mode</button>
