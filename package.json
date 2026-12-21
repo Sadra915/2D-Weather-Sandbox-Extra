@@ -1,5 +1,5 @@
 {
-  "homepage": "https://sadra915.github.io/2D-Weather-Sandbox-Extra/",
+  "homepage": "https://sadra-2d-weather-sandbox-extra.onrender.com/",
   "dependencies": {
     "@webgpu/glslang": "^0.0.15",
     "ws": "^8.21.1"
