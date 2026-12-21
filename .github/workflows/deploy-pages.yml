@@ -1,4 +1,4 @@
-name: Deploy to GitHub Pages
+name: Validate Weather Sandbox
 
 on:
   push:
@@ -7,44 +7,32 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: validate-main
+  cancel-in-progress: true
 
 jobs:
-  deploy:
+  validate:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Node for shader validation
+      - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
 
-      - name: Install validation dependencies
+      - name: Install dependencies
         run: npm ci
 
-      - name: Validate JavaScript and core GLSL shaders
-        run: |
-          node --check app.js
-          npm run validate:shaders
+      - name: Check JavaScript syntax
+        run: node --check app.js
 
-      - name: Configure Pages
-        uses: actions/configure-pages@v4
+      - name: Compile core WebGL shaders
+        run: npm run validate:shaders
 
-      - name: Upload site
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: .
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Run project tests
+        run: npm test
