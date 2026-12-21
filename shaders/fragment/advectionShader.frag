@@ -62,35 +62,37 @@ uniform vec2 resolution;
 
 vec2 texelSize;
 
-uniform vec4 initial_Tv[126];
-uniform vec4 realWorldSounding_Tv[126];
-uniform vec4 realWorldSounding_Wv[126];
-uniform vec4 realWorldSounding_Velv[126];
+uniform sampler2D simProfileTex;
 
 #include "common.glsl"
 
+vec4 sampleAdvectionProfile(int index)
+{
+  int safeIndex = clamp(index, 0, SIM_PROFILE_SAMPLES - 1);
+  return texelFetch(simProfileTex, ivec2(safeIndex, 0), 0);
+}
 float getInitialT(int y)
 {
   int i = simProfileIndex(y, resolution.y);
-  return initial_Tv[i / 4][i % 4];
+  return sampleAdvectionProfile(i).r;
 }
 float getRealWorldSounding_T(int y)
 {
   int i0 = simProfileIndex(max(y - 1, 0), resolution.y);
   int i1 = simProfileIndex(y, resolution.y);
-  return (realWorldSounding_Tv[i1 / 4][i1 % 4] + realWorldSounding_Tv[i0 / 4][i0 % 4]) / 2.;
+  return (sampleAdvectionProfile(i1).g + sampleAdvectionProfile(i0).g) * 0.5;
 }
 float getRealWorldSounding_W(int y)
 {
   int i0 = simProfileIndex(max(y - 1, 0), resolution.y);
   int i1 = simProfileIndex(y, resolution.y);
-  return (realWorldSounding_Wv[i1 / 4][i1 % 4] + realWorldSounding_Wv[i0 / 4][i0 % 4]) / 2.;
+  return (sampleAdvectionProfile(i1).b + sampleAdvectionProfile(i0).b) * 0.5;
 }
 float getRealWorldSounding_Vel(int y)
 {
   int i0 = simProfileIndex(max(y - 1, 0), resolution.y);
   int i1 = simProfileIndex(y, resolution.y);
-  return (realWorldSounding_Velv[i1 / 4][i1 % 4] + realWorldSounding_Velv[i0 / 4][i0 % 4]) / 2.;
+  return (sampleAdvectionProfile(i1).a + sampleAdvectionProfile(i0).a) * 0.5;
 }
 
 void main()
