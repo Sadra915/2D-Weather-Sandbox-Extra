@@ -21,6 +21,7 @@ This project aims to produce a semirealistic two-dimensional, realtime, interact
 - **Replay & forecast** — record keyframes, scrub playback, free-run forecast then restore IC
 - **Shader Menu** — look packs, cloud/rain controls, custom sky textures
 - **Photorealistic display** — natural cloud-shadow color, softer highlights and atmospheric depth; enabled for new simulations
+- **Mobile GPU compatibility** — advection sounding profiles use an `RGBA32F` texture instead of oversized fragment uniforms; supported mobile GPUs keep the full precipitation particle density, HDR/Bloom, atmospheric-lighting resolution and shader detail by default. The Performance preset remains manual.
 - **Flood / storm-surge viz** — standing water depth and `DISP_FLOOD`; natural flooding is driven by rain *frequency* (persistent rain), not one-off totals
 - **Optional soil moisture cap** — soil moisture is unlimited by default; set Max Soil Moisture above 0 to cap it
 - **Physical air pressure** — the solver's pressure field converted to real hPa on a hydrostatic reference column; monochrome Air Pressure (hPa) view with labeled isobars, anomaly isobars and H/L centers; the same pressure drives the skew-T pressure axis, CAPE, sounding exports and weather stations (local and MSLP)
@@ -125,7 +126,7 @@ Pako: Only used for data compression to reduce save file sizes. Size reduction c
   
 # How to run it locally and modify code
 
-### Quick start (game + multiplayer)
+### Quick start (simulation + multiplayer)
 
 ```bash
 npm install
@@ -151,7 +152,7 @@ Note: Live Server does **not** include multiplayer. Use **Open in browser** in t
 
 ## Deploy online (GitHub Pages — recommended)
 
-The game is hosted on **GitHub Pages** so it stays free and does not depend on Render monthly quotas.
+The simulation is hosted on **GitHub Pages** so it stays free and does not depend on Render monthly quotas.
 
 1. Push to GitHub (`main` branch).
 2. In the repo go to **Settings → Pages** → Source: **GitHub Actions** (the included [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) deploys automatically on push to `main`).
