@@ -152,10 +152,32 @@
   function changeBrush(delta) {
     const controls = window.guiControls;
     if (!controls) return;
-    controls.brushSize = Math.max(1, Math.min(200, (Number(controls.brushSize) || 1) + delta));
+    const nextSize = Math.max(1, Math.min(200, (Number(controls.brushSize) || 1) + delta));
+    if (!setGuiControllerValue('brushSize', nextSize)) controls.brushSize = nextSize;
     const label = byId('wsMobileBrushSize');
     if (label) label.textContent = String(Math.round(controls.brushSize));
     if (window.datGui && typeof window.datGui.updateDisplay === 'function') window.datGui.updateDisplay();
+  }
+
+  function setGuiControllerValue(property, value) {
+    const root = window.datGui;
+    if (!root) return false;
+    function walk(gui) {
+      const controllers = gui.__controllers || [];
+      for (let i = 0; i < controllers.length; i++) {
+        const controller = controllers[i];
+        if (controller && controller.property === property && typeof controller.setValue === 'function') {
+          controller.setValue(value);
+          return true;
+        }
+      }
+      const folders = gui.__folders || {};
+      for (const key of Object.keys(folders)) {
+        if (walk(folders[key])) return true;
+      }
+      return false;
+    }
+    return walk(root);
   }
 
   function updateDock() {
@@ -256,7 +278,8 @@
     byId('wsMobileBrushUp').addEventListener('click', () => changeBrush(5));
     byId('wsMobileInvert').addEventListener('click', () => {
       if (!window.guiControls) return;
-      window.guiControls.invertTool = !window.guiControls.invertTool;
+      const next = !window.guiControls.invertTool;
+      if (!setGuiControllerValue('invertTool', next)) window.guiControls.invertTool = next;
       updateDock();
       if (window.datGui && window.datGui.updateDisplay) window.datGui.updateDisplay();
     });
@@ -266,7 +289,8 @@
         const permissions = window.WeatherMultiplayer.getMyPermissions();
         if (permissions && permissions.pause === false) return;
       }
-      window.guiControls.paused = !window.guiControls.paused;
+      const next = !window.guiControls.paused;
+      if (!setGuiControllerValue('paused', next)) window.guiControls.paused = next;
       updateDock();
       if (window.datGui && window.datGui.updateDisplay) window.datGui.updateDisplay();
     });
@@ -276,7 +300,8 @@
       updateDock();
     });
     byId('wsMobileSettings').addEventListener('click', () => {
-      if (window.datGui && typeof window.datGui.show === 'function') window.datGui.show();
+      if (window.dat && window.dat.GUI && typeof window.dat.GUI.toggleHide === 'function') window.dat.GUI.toggleHide();
+      else if (window.datGui && typeof window.datGui.show === 'function') window.datGui.show();
     });
 
     window.addEventListener('keydown', event => {
