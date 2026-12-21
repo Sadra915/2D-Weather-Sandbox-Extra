@@ -118,7 +118,10 @@
     left: max(8px, env(safe-area-inset-left));
     right: max(8px, env(safe-area-inset-right));
     bottom: max(8px, env(safe-area-inset-bottom));
-    max-height: min(74vh, 620px);
+    height: min(78vh, 700px);
+    height: min(78dvh, 700px);
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
+    min-height: min(52vh, 420px);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -139,9 +142,26 @@
   }
 
   .ws-mb-sheet-head strong { font-size: 15px; }
+  #wsMobileToolSearch {
+    box-sizing: border-box;
+    flex: 0 0 auto;
+    width: calc(100% - 20px);
+    min-height: 44px;
+    margin: 9px 10px 4px;
+    padding: 10px 12px;
+    border: 1px solid rgba(151,190,235,.3);
+    border-radius: 11px;
+    background: #101e30;
+    color: #fff;
+    font: 14px system-ui, sans-serif;
+    outline: none;
+  }
+  #wsMobileToolSearch:focus { border-color: #65b8f2; box-shadow: 0 0 0 2px rgba(70,150,220,.2); }
   .ws-mb-sheet-head button { min-height: 36px; padding: 5px 12px; }
 
   .ws-mb-tool-list {
+    flex: 1 1 auto;
+    min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 8px 10px 14px;
@@ -190,7 +210,7 @@
   }
 
   .nav-title h1 { font-size: 1.05rem !important; }
-  .nav-icons { display: none !important; }
+  .nav-icons { display: flex !important; flex-wrap: wrap; gap: 6px; max-width: 100%; }
 
   #IntroScreen > div[style*="height: 500px"] {
     height: auto !important;
@@ -259,14 +279,14 @@
     left: auto !important;
     bottom: auto !important;
     z-index: 12040 !important;
-    max-height: 54vh;
+    max-height: 70vh;
     overflow-y: auto;
     overscroll-behavior: contain;
   }
 
   .dg.main {
     width: min(360px, calc(100vw - 16px)) !important;
-    max-height: 54vh;
+    max-height: 70vh;
     overflow-y: auto;
   }
 
@@ -287,5 +307,5 @@
   .ws-mb-status { display: none; }
   #wsMobileDock { padding: 5px; }
   .ws-mb-actions button { min-height: 38px; }
-  .ws-mb-sheet { max-height: 82vh; }
+  .ws-mb-sheet { height: 82dvh; max-height: 82dvh; min-height: 0; }
 }
