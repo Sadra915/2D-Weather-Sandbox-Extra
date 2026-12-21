@@ -289,7 +289,7 @@
     const create = byId('mpCreateSimBtn');
     if (create) create.value = 'شروع شبیه‌سازی';
     const mobileNotice = byId('mobileStartupNotice');
-    if (mobileNotice) mobileNotice.textContent = 'تنظیم آغازین موبایل: شبکهٔ ۱۳۰۰ × ۳۰۰ سلولی. نور خورشید، آسمان، HDR، Bloom و شیدرهای نمایش فعال می‌مانند.';
+    if (mobileNotice) mobileNotice.textContent = 'تنظیم آغازین موبایل: شبکهٔ ۱۵۰۰ × ۳۰۰ سلولی. نور خورشید، آسمان، HDR، Bloom و شیدرهای نمایش فعال می‌مانند.';
     const help = document.querySelector('#help h2');
     if (help) help.textContent = 'راهنما و نکته‌ها';
     const controlsTitle = document.querySelector('.controls > h2');
