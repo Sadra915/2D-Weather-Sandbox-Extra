@@ -21584,6 +21584,23 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   }
 
 
+  // Expose the native mouse placement path to the mobile touch layer.
+  // This keeps painting and one-tap placement tools on the same code path as desktop.
+  window.WS_MOBILE_INPUT_DOWN = function(clientX, clientY) {
+    mouseX = Number(clientX) || 0;
+    mouseY = Number(clientY) || 0;
+    mouseXinSim = screenToSimX(mouseX);
+    mouseYinSim = screenToSimY(mouseY);
+    mouseDownEvent({
+      button: 0,
+      getModifierState: function() { return false; }
+    });
+  };
+  window.WS_MOBILE_INPUT_UP = function() {
+    leftMousePressed = false;
+  };
+
+
   window.addEventListener('mouseup', function(event) {
     if (event.button == 0) {
       if (multiplayerPeerMode && window.WeatherMultiplayer && window.WeatherMultiplayer.isPeer()) {
