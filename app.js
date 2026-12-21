@@ -4373,6 +4373,9 @@ var overlayScan = {
   colScratch: null,
   lastFinishIter: -9999,
   hazardsIfPrecip: false,
+  readback: null,
+  retiredReadbacks: [],
+  readbackReady: false,
 };
 
 function ensureOverlayScanBuffers(simResX, simResY, needCharge)
@@ -4407,11 +4410,159 @@ function readOverlayScanTextures(needCharge, frameBuff, chargeBuff)
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
 
+function disposeOverlayReadback(record)
+{
+  if (!record || !gl) return;
+  try { if (record.sync) gl.deleteSync(record.sync); } catch (_) {}
+  try { if (record.pbo) gl.deleteBuffer(record.pbo); } catch (_) {}
+  record.sync = null;
+  record.pbo = null;
+}
+
+function pollRetiredOverlayReadbacks()
+{
+  if (!gl || !overlayScan.retiredReadbacks.length)
+    return;
+  if (gl.isContextLost && gl.isContextLost()) {
+    overlayScan.retiredReadbacks.forEach(disposeOverlayReadback);
+    overlayScan.retiredReadbacks.length = 0;
+    return;
+  }
+  for (let i = overlayScan.retiredReadbacks.length - 1; i >= 0; i--) {
+    const record = overlayScan.retiredReadbacks[i];
+    let ready = false;
+    try {
+      ready = !record.sync
+        || gl.getSyncParameter(record.sync, gl.SYNC_STATUS) === gl.SIGNALED;
+    } catch (_) {
+      ready = true;
+    }
+    if (ready) {
+      disposeOverlayReadback(record);
+      overlayScan.retiredReadbacks.splice(i, 1);
+    }
+  }
+}
+
+function collectOverlayScanReadback(record)
+{
+  if (!record || !record.sync)
+    return true;
+  if (gl.isContextLost && gl.isContextLost())
+    return false;
+  let ready = false;
+  try {
+    ready = gl.getSyncParameter(record.sync, gl.SYNC_STATUS) === gl.SIGNALED;
+  } catch (_) {
+    return false;
+  }
+  if (!ready)
+    return false;
+
+  try {
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, record.pbo);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, record.baseOffset, record.baseAll);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, record.waterOffset, record.waterAll);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, record.wallOffset, record.wallAll);
+    if (record.chargeAll)
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, record.chargeOffset, record.chargeAll);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  } catch (e) {
+    try { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); } catch (_) {}
+    console.warn('Async overlay readback collection failed:', e && e.message ? e.message : e);
+    disposeOverlayReadback(record);
+    return false;
+  }
+
+  disposeOverlayReadback(record);
+  return true;
+}
+
+function beginOverlayScanReadback(needCharge, frameBuff, chargeBuff)
+{
+  if (!gl || (gl.isContextLost && gl.isContextLost()))
+    return false;
+
+  const baseBytes = overlayScan.baseAll.byteLength;
+  const waterBytes = overlayScan.waterAll.byteLength;
+  const wallBytes = overlayScan.wallAll.byteLength;
+  const chargeBytes = needCharge && overlayScan.chargeAll ? overlayScan.chargeAll.byteLength : 0;
+  const waterOffset = baseBytes;
+  const wallOffset = waterOffset + waterBytes;
+  const chargeOffset = wallOffset + wallBytes;
+  const totalBytes = chargeOffset + chargeBytes;
+
+  const pbo = gl.createBuffer();
+  if (!pbo || !(totalBytes > 0) || !Number.isSafeInteger(totalBytes)) {
+    if (pbo) gl.deleteBuffer(pbo);
+    return false;
+  }
+
+  let sync = null;
+  try {
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, totalBytes, gl.STREAM_READ);
+
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, frameBuff);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.readPixels(0, 0, sim_res_x, sim_res_y, gl.RGBA, gl.FLOAT, 0);
+
+    gl.readBuffer(gl.COLOR_ATTACHMENT1);
+    gl.readPixels(0, 0, sim_res_x, sim_res_y, gl.RGBA, gl.FLOAT, waterOffset);
+
+    gl.readBuffer(gl.COLOR_ATTACHMENT2);
+    gl.readPixels(0, 0, sim_res_x, sim_res_y, gl.RGBA_INTEGER, gl.BYTE, wallOffset);
+
+    if (chargeBytes > 0 && chargeBuff) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, chargeBuff);
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      gl.readPixels(0, 0, sim_res_x, sim_res_y, gl.RGBA, gl.FLOAT, chargeOffset);
+    }
+
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) {
+      gl.deleteBuffer(pbo);
+      return false;
+    }
+    gl.flush();
+
+    overlayScan.readback = {
+      pbo, sync, baseOffset: 0, waterOffset, wallOffset, chargeOffset,
+      baseAll: overlayScan.baseAll,
+      waterAll: overlayScan.waterAll,
+      wallAll: overlayScan.wallAll,
+      chargeAll: chargeBytes > 0 ? overlayScan.chargeAll : null,
+    };
+    return true;
+  } catch (e) {
+    try { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); } catch (_) {}
+    try { gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); } catch (_) {}
+    if (sync) {
+      try { gl.deleteSync(sync); } catch (_) {}
+    }
+    try { gl.deleteBuffer(pbo); } catch (_) {}
+    console.warn('Async overlay readback unavailable; using the direct readback fallback.', e && e.message ? e.message : e);
+    return false;
+  }
+}
+
 function beginOverlayScan(kind, needCharge, needHazards, frameBuff, chargeBuff, barWOverride)
 {
   const barW = Number.isFinite(barWOverride) ? barWOverride : getSoundingOverlayBarWidth();
   ensureOverlayScanBuffers(sim_res_x, sim_res_y, needCharge);
-  readOverlayScanTextures(needCharge, frameBuff, chargeBuff);
+  // A mode switch can restart a scan while its previous PBO transfer is still
+  // in flight. Retire that transfer instead of reusing its buffer prematurely.
+  if (overlayScan.readback) {
+    overlayScan.retiredReadbacks.push(overlayScan.readback);
+    overlayScan.readback = null;
+  }
+  overlayScan.readbackReady = false;
+  if (!beginOverlayScanReadback(needCharge, frameBuff, chargeBuff)) {
+    readOverlayScanTextures(needCharge, frameBuff, chargeBuff);
+    overlayScan.readbackReady = true;
+  }
   overlayScan.active = true;
   overlayScan.kind = kind;
   overlayScan.barW = barW;
@@ -4743,7 +4894,16 @@ function clearTornadoDetection()
 
 function tickOverlayScan()
 {
+  pollRetiredOverlayReadbacks();
   if (!overlayScan.active) return;
+  if (overlayScan.readback) {
+    if (!collectOverlayScanReadback(overlayScan.readback))
+      return;
+    overlayScan.readback = null;
+    overlayScan.readbackReady = true;
+  }
+  if (!overlayScan.readbackReady)
+    return;
   const step = overlayScan.step;
   const dz = guiControls.simHeight / sim_res_y;
   const isRisk = overlayScan.kind === 'risk';
@@ -4775,6 +4935,7 @@ function tickOverlayScan()
         runSilentTornadoScan();
       updateEasFromPending(overlayScan.pending);
       overlayScan.active = false;
+      overlayScan.readbackReady = false;
       overlayScan.lastFinishIter = iterNum;
       stormTrackLastScanIter = iterNum;
       outflowLastScanIter = iterNum;
@@ -32547,6 +32708,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
 
   function draw()
   { // Runs for every frame
+    pollRetiredOverlayReadbacks();
     const frameDrawStart = performance.now();
     var inputType = -1;
     let camPanSpeed = guiControls.camSpeed;
