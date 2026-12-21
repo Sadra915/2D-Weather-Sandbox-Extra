@@ -6,6 +6,7 @@
       title: 'دستگاه و انتخاب',
       tools: [
         ['TOOL_NONE', '🖐️ حرکت آزاد'],
+        ['TOOL_WALL', '🧱 دیواره / سطح'],
         ['TOOL_TEMPERATURE', '🌡️ دما'],
         ['TOOL_WATER', '☁️ بخار آب و ابر'],
         ['TOOL_PRECIP', '🌧️ بارش'],
@@ -31,6 +32,7 @@
         ['TOOL_WALL_ICE_CAP', '🏔️ یخچال'],
         ['TOOL_WALL_URBAN', '🏙️ شهر'],
         ['TOOL_WALL_SUBURBAN', '🏘️ حومه'],
+        ['TOOL_WALL_AMERICAN_SUBURBAN', '🏡 محلهٔ مسکونی آمریکایی'],
         ['TOOL_WALL_RUNWAY', '🛬 باند فرود'],
         ['TOOL_WALL_INDUSTRIAL', '🏭 صنعت'],
         ['TOOL_WALL_FIRE', '🔥 آتش'],
@@ -39,6 +41,7 @@
         ['TOOL_VEG_GRASS', '🌿 علفزار'],
         ['TOOL_VEG_FOREST', '🌲 جنگل سوزنی'],
         ['TOOL_VEG_FOREST2', '🌳 جنگل برگ‌ریز'],
+        ['TOOL_VEGETATION', '🌿 پوشش گیاهی'],
         ['TOOL_WALL_SNOW', '❄️ برف']
       ]
     },
@@ -80,38 +83,80 @@
       '<div class="ws-mb-backdrop" data-close="1"></div>' +
       '<div class="ws-mb-sheet" role="dialog" aria-modal="true" aria-label="انتخاب ابزار">' +
         '<div class="ws-mb-sheet-head"><strong>انتخاب ابزار</strong><button type="button" data-close="1">بستن ✕</button></div>' +
+        '<input id="wsMobileToolSearch" type="search" dir="rtl" placeholder="جست‌وجوی ابزار…" aria-label="جست‌وجوی ابزار" />' +
         '<div class="ws-mb-tool-list" id="wsMobileToolList"></div>' +
       '</div>';
     document.body.appendChild(picker);
 
     const list = byId('wsMobileToolList');
-    TOOL_GROUPS.forEach(group => {
-      const section = document.createElement('section');
-      section.className = 'ws-mb-tool-group';
-      const heading = document.createElement('h3');
-      heading.textContent = group.title;
-      section.appendChild(heading);
-      const grid = document.createElement('div');
-      grid.className = 'ws-mb-tool-grid';
-      group.tools.forEach(([id, label]) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.dataset.tool = id;
-        button.textContent = label;
-        button.addEventListener('click', () => {
-          if (typeof window.setGuiTool !== 'function') return;
-          const accepted = window.setGuiTool(id);
-          if (accepted === false) return;
-          // Selecting an actual tool switches back to draw/place mode automatically.
-          window.WS_MOBILE_NAV_MODE = id === 'TOOL_NONE';
-          updateToolLabels();
-          closeToolPicker();
+    function selectTool(id) {
+      if (typeof window.setGuiTool !== 'function') return;
+      const accepted = window.setGuiTool(id);
+      if (accepted === false) return;
+      window.WS_MOBILE_NAV_MODE = id === 'TOOL_NONE';
+      updateToolLabels();
+      closeToolPicker();
+    }
+    function renderTools(query) {
+      const q = String(query || '').trim().toLocaleLowerCase();
+      list.replaceChildren();
+      TOOL_GROUPS.forEach(group => {
+        const matches = group.tools.filter(([id, label]) =>
+          !q || id.toLowerCase().includes(q) || label.toLocaleLowerCase().includes(q));
+        if (!matches.length) return;
+        const section = document.createElement('section');
+        section.className = 'ws-mb-tool-group';
+        const heading = document.createElement('h3');
+        heading.textContent = group.title;
+        section.appendChild(heading);
+        const grid = document.createElement('div');
+        grid.className = 'ws-mb-tool-grid';
+        matches.forEach(([id, label]) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.dataset.tool = id;
+          button.textContent = label;
+          button.addEventListener('click', () => selectTool(id));
+          grid.appendChild(button);
         });
-        grid.appendChild(button);
+        section.appendChild(grid);
+        list.appendChild(section);
       });
-      section.appendChild(grid);
-      list.appendChild(section);
-    });
+
+      const registry = window.UserInteraction && window.UserInteraction.registry;
+      if (registry && typeof registry.getAllTools === 'function') {
+        const custom = registry.getAllTools().filter(tool => tool && !tool.builtin);
+        const matches = custom.filter(tool => {
+          const label = String(tool.name || tool.id || '');
+          return !q || label.toLocaleLowerCase().includes(q) ||
+            String(tool.id || '').toLowerCase().includes(q) ||
+            String(tool.category || '').toLocaleLowerCase().includes(q);
+        });
+        if (matches.length) {
+          const section = document.createElement('section');
+          section.className = 'ws-mb-tool-group';
+          const heading = document.createElement('h3');
+          heading.textContent = 'ابزارهای سفارشی شما';
+          section.appendChild(heading);
+          const grid = document.createElement('div');
+          grid.className = 'ws-mb-tool-grid';
+          matches.forEach(tool => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.dataset.tool = tool.id;
+            button.textContent = tool.name || tool.id;
+            button.addEventListener('click', () => selectTool(tool.id));
+            grid.appendChild(button);
+          });
+          section.appendChild(grid);
+          list.appendChild(section);
+        }
+      }
+      updateToolLabels();
+    }
+    const search = byId('wsMobileToolSearch');
+    if (search) search.addEventListener('input', () => renderTools(search.value));
+    renderTools('');
 
     picker.addEventListener('click', event => {
       if (event.target && event.target.dataset && event.target.dataset.close) closeToolPicker();
@@ -127,6 +172,8 @@
     picker.classList.add('is-open');
     picker.setAttribute('aria-hidden', 'false');
     updateToolLabels();
+    const search = byId('wsMobileToolSearch');
+    if (search) { search.value = ''; search.dispatchEvent(new Event('input')); }
   }
 
   function closeToolPicker() {
@@ -274,6 +321,22 @@
     buildToolPicker();
 
     byId('wsMobileChooseTool').addEventListener('click', openToolPicker);
+    const canvas = byId('mainCanvas');
+    if (canvas) {
+      canvas.addEventListener('touchstart', event => {
+        if (event.touches.length !== 1 || window.WS_MOBILE_NAV_MODE) return;
+        const touch = event.touches[0];
+        if (typeof window.WS_MOBILE_INPUT_DOWN === 'function' && !window.SETUP_MODE)
+          window.WS_MOBILE_INPUT_DOWN(touch.clientX, touch.clientY);
+      }, { passive: true });
+      canvas.addEventListener('touchend', event => {
+        if (event.touches.length === 0 && typeof window.WS_MOBILE_INPUT_UP === 'function')
+          window.WS_MOBILE_INPUT_UP();
+      }, { passive: true });
+      canvas.addEventListener('touchcancel', () => {
+        if (typeof window.WS_MOBILE_INPUT_UP === 'function') window.WS_MOBILE_INPUT_UP();
+      }, { passive: true });
+    }
     byId('wsMobileBrushDown').addEventListener('click', () => changeBrush(-5));
     byId('wsMobileBrushUp').addEventListener('click', () => changeBrush(5));
     byId('wsMobileInvert').addEventListener('click', () => {
