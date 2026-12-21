@@ -2,7 +2,7 @@
 
 ## Play online
 
-**[Play the simulation](https://sadra-2d-weather-sandbox-extra.onrender.com/)** — live single-player browser build of this fork.
+**[Play the simulation](https://sadra915.github.io/2D-Weather-Sandbox-Extra/)** — browser build hosted directly by GitHub Pages.
 
 Multiplayer co-op is still **work-in-progress** (may be laggy or glitchy). The single-player weather simulation is the primary experience. For local multiplayer testing, run `npm start` and share your LAN URL.
 
@@ -152,13 +152,16 @@ Note: Live Server does **not** include multiplayer. Use **Open in browser** in t
 
 ## Play online and deployment
 
-The live single-player simulation is published as a **Render Static Site** at **https://sadra-2d-weather-sandbox-extra.onrender.com/**. It deploys automatically from this repository's `main` branch whenever a commit is pushed.
+The single-player simulation is intended to run directly from **GitHub Pages** at **https://sadra915.github.io/2D-Weather-Sandbox-Extra/**.
 
-Static hosting is free of monthly compute charges; outbound bandwidth and build minutes count toward the workspace's included monthly allowances. Multiplayer is not included in this static build because it requires the separate Node/WebSocket server.
+To publish this repository without a build server:
 
-For an alternative GitHub Pages host, open **Settings → Pages**, choose **GitHub Actions** as the source, and use the included [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml).
+1. Open [Settings → Pages](https://github.com/Sadra915/2D-Weather-Sandbox-Extra/settings/pages).
+2. Under **Build and deployment**, choose **Deploy from a branch**.
+3. Select branch **main** and folder **/(root)**, then press **Save**.
+4. After GitHub finishes publishing, open **https://sadra915.github.io/2D-Weather-Sandbox-Extra/**.
 
-[`network/config.js`](network/config.js) and [`package.json`](package.json) `homepage` point at the Render play URL used by the “Open in browser” button.
+The repository includes `.nojekyll` so static assets and shader folders are served as-is. The single-player simulation is static; Multiplayer co-op remains experimental and requires the separate Node/WebSocket server.
 
 ### Optional: Render (multiplayer relay)
 
