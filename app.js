@@ -1358,8 +1358,8 @@ var NUM_DROPLETS;
 const NUM_DROPLETS_DEVIDER = 25; // baseline cells-per-droplet at default res
 const NUM_DROPLETS_CAP = 80000; // hard GPU TF cap (was 120000)
 const NUM_DROPLETS_CAP_REDUCED = 50000;
-const NUM_DROPLETS_CAP_MOBILE = 20000;
-const NUM_DROPLETS_CAP_MOBILE_REDUCED = 10000;
+const NUM_DROPLETS_CAP_MOBILE = 80000;
+const NUM_DROPLETS_CAP_MOBILE_REDUCED = 50000;
 
 var precipGpuCapabilities = {
   checked: false,
@@ -1451,8 +1451,7 @@ function computeNumDroplets(resX, resY)
     divider = 250;
   if (cells > 30000000)
     divider = 400;
-  if (precipGpuCapabilities.mobile)
-    divider = Math.max(divider, 80);
+  // Keep the same full-density particle spacing on supported mobile GPUs.
   let n = cells / divider;
   const reduced = (guiControls && guiControls.reducedPrecipitation) || pendingHighResReducedPrecip;
   if (reduced)
@@ -1490,7 +1489,7 @@ function applyHighResStartupGuard()
   return true;
 }
 
-/** After precip feedback FBOs exist: gate precipitation on float renderability / mobile budgets. */
+/** After precip feedback FBOs exist: gate precipitation on real float-framebuffer support. */
 function configurePrecipitationGpuCapabilities()
 {
   if (typeof gl === 'undefined' || !gl)
@@ -1512,10 +1511,17 @@ function configurePrecipitationGpuCapabilities()
   precipGpuCapabilities.precipAvailable = ok;
 
   const preserveSavedGui = (guiControlsFromSaveFile != null || guiSettingsLoadPreserve);
-  if (precipGpuCapabilities.mobile && guiControls && !preserveSavedGui) {
-    guiControls.reducedPrecipitation = true;
-    if (guiControls.highResPerformanceMode === false && cellsLikelyHeavy())
-      guiControls.highResPerformanceMode = true;
+  // A supported mobile GPU should not silently lose visual detail. Keep native
+  // particle density, full-resolution HDR/bloom, full CAPE and full lighting.
+  // Auto simulation pacing can still adjust iterations per frame without
+  // reducing the rendered quality. The explicit Performance preset remains manual.
+  if (precipGpuCapabilities.mobile && guiControls && !preserveSavedGui &&
+      !guiControls.highResPerformanceMode && !guiControls.reducedPrecipitation) {
+    guiControls.performanceAutoScaling = false;
+    guiControls.adaptiveLightningQuality = false;
+    guiControls.dynamicLOD = false;
+    guiControls.gpuEffectQuality = 1.0;
+    guiControls.atmosphericLightingResolution = 1.0;
   }
 
   if (!ok && guiControls) {
@@ -1530,7 +1536,7 @@ function configurePrecipitationGpuCapabilities()
     }
   } else if (precipGpuCapabilities.mobile && !precipGpuCapabilities.warned) {
     precipGpuCapabilities.warned = true;
-    console.info('[precip] Mobile GPU detected — using reduced droplet budget for reliability.');
+    console.info('[precip] Mobile GPU detected — retaining full visual particle density and shader quality.');
   }
 }
 
