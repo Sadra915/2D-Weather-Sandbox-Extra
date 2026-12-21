@@ -1467,17 +1467,20 @@ function applyHighResStartupGuard()
 {
   if (!guiControls)
     return false;
+  // The 1300×300 mobile profile is below the generic large-grid threshold,
+  // but still needs a measured warm start on phone GPUs.
+  const mobileStartup = precipGpuCapabilities.mobile || detectMobileGpuLikely();
   // Never clobber Advanced/Display choices restored from a save or settings import.
   if (guiControlsFromSaveFile != null || guiSettingsLoadPreserve)
     return false;
   const cells = getSimCellCount();
-  if (cells < 700000)
+  if (cells < 700000 && !mobileStartup)
     return false;
 
   guiControls.performanceAutoScaling = true;
   guiControls.auto_IterPerFrame = true;
 
-  const startIters = isUltraHighResSim() ? 1 : (cells >= 2000000 ? 2 : 3);
+  const startIters = isUltraHighResSim() ? 1 : (mobileStartup ? 2 : (cells >= 2000000 ? 2 : 3));
   if (!(Number(guiControls.IterPerFrame) <= startIters))
     guiControls.IterPerFrame = startIters;
 
@@ -21515,6 +21518,10 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
 
   function getMaxAutoIterPerFrame()
   {
+    // Phone GPUs keep full render quality; cap physics iterations instead of
+    // shrinking HDR, Bloom or sunlight sampling.
+    if (precipGpuCapabilities.mobile)
+      return 8;
     // Safety ceiling only. Auto-iter backs off from real frame time, so a GPU that
     // can run 12000×200 at ~10–18 iters/frame is allowed to do that again.
     const resCost = getResolutionCostFactor();
@@ -21536,6 +21543,10 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
 
   function getTargetHdrRenderScale()
   {
+    // Mobile visual output stays at full canvas resolution. Performance control
+    // is applied to simulation work, not by shrinking the rendered image.
+    if (precipGpuCapabilities.mobile)
+      return 1.0;
     if (guiControls.performanceAutoScaling === false)
       return 1.0;
     const pixels = canvas.width * canvas.height;
@@ -21577,6 +21588,10 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
     // and never run every frame (too expensive).
     if (guiControls.paused)
       return false;
+    if (precipGpuCapabilities.mobile)
+      return (frameNum & 1) === 0;
+    // Keep the normal two-frame ambient refresh on mobile even under pressure;
+    // the simulation iteration controller takes the performance hit instead.
     if (useLiteVisualsMode() || guiControls.highResPerformanceMode)
       return (frameNum % 3) === 0;
     return (frameNum & 1) === 0;
@@ -21650,6 +21665,10 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
 
   function getSunlightVisualQuality()
   {
+    // Preserve the complete sunlight sampling kernel on mobile; do not trade
+    // shadow detail for frame time. The physics scheduler handles GPU pressure.
+    if (precipGpuCapabilities.mobile)
+      return clamp(Math.max(1.0, Number(guiControls.gpuEffectQuality) || 1.0), 1.0, 1.2);
     let quality = clamp(guiControls.gpuEffectQuality || 1.0, 0.72, 1.2);
     if (guiControls.performanceAutoScaling !== false)
       quality *= 1.0 - getSmoothedFramePressure() * 0.55;
@@ -21661,6 +21680,9 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
 
   function getRealisticVisualQuality()
   {
+    // Keep clouds, rain shafts and realistic-display sampling at full mobile quality.
+    if (precipGpuCapabilities.mobile)
+      return clamp(Math.max(1.0, Number(guiControls.gpuEffectQuality) || 1.0), 1.0, 1.2);
     let quality = guiControls.gpuEffectQuality || 1.0;
     const framePressure = getSmoothedFramePressure();
     if (guiControls.adaptiveLightningQuality !== false)
@@ -21680,6 +21702,10 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
 
   function getAmbientLevelCount()
   {
+    // Mobile keeps the complete ambient-light mip chain; only simulation passes
+    // are budgeted dynamically, so reflected-light detail does not collapse.
+    if (precipGpuCapabilities.mobile)
+      return Math.min(ambientLightFBOs.length, 5);
     // Cap adaptive levels by zoom so far-away views skip fine ambient mips.
     let cap = guiControls.highResPerformanceMode ? 4 : 5;
     if (isUltraHighResSim())
@@ -21696,6 +21722,9 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   {
     if (!guiControls.enableBloom)
       return 0;
+    // Full bloom pyramid on mobile as well; do not reduce glow levels under load.
+    if (precipGpuCapabilities.mobile)
+      return Math.min(bloomFBOs.length, 7);
     const pressure = getFramePressure();
     const pixels = canvas.width * canvas.height;
     const zoomNorm = cam.curZoom / Math.max(sim_res_x, 1);
@@ -22116,46 +22145,46 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   // every other compiled shader still resident can freeze or crash the browser at ~99%).
   await loadingBar.set(80, 'Linking GPU programs');
 
-  const pressureProgram = createProgram(simVertexShader, pressureShader);
-  const pressureRowMeanProgram = createProgram(simVertexShader, pressureRowMeanShader);
-  const velocityProgram = createProgram(simVertexShader, velocityShader);
-  const advectionProgram = createProgram(simVertexShader, advectionShader);
-  const curlProgram = createProgram(simVertexShader, curlShader);
-  const divergenceProgram = createProgram(simVertexShader, divergenceShader);
-  const capeProgram = createProgram(simVertexShader, capeShader);
-  const chargeProgram = createProgram(simVertexShader, chargeShader);
-  const lightningSummaryProgram = createProgram(simVertexShader, lightningSummaryShader);
-  const cinematicCamMaxVelProgram = createProgram(simVertexShader, cinematicCamMaxVelShader);
-  const lightningDebugProgram = createProgram(dispVertexShader, lightningDebugShader);
-  const vorticityProgram = createProgram(simVertexShader, vorticityShader);
-  const boundaryProgram = createProgram(simVertexShader, boundaryShader);
-  const lightingProgram = createProgram(simVertexShader, lightingShader);
+  const pressureProgram = await linkProgramAsync(simVertexShader, pressureShader, null, 'pressure');
+  const pressureRowMeanProgram = await linkProgramAsync(simVertexShader, pressureRowMeanShader, null, 'pressure row mean');
+  const velocityProgram = await linkProgramAsync(simVertexShader, velocityShader, null, 'velocity');
+  const advectionProgram = await linkProgramAsync(simVertexShader, advectionShader, null, 'advection');
+  const curlProgram = await linkProgramAsync(simVertexShader, curlShader, null, 'curl');
+  const divergenceProgram = await linkProgramAsync(simVertexShader, divergenceShader, null, 'divergence');
+  const capeProgram = await linkProgramAsync(simVertexShader, capeShader, null, 'cape');
+  const chargeProgram = await linkProgramAsync(simVertexShader, chargeShader, null, 'charge');
+  const lightningSummaryProgram = await linkProgramAsync(simVertexShader, lightningSummaryShader, null, 'lightning summary');
+  const cinematicCamMaxVelProgram = await linkProgramAsync(simVertexShader, cinematicCamMaxVelShader, null, 'cinematic cam max vel');
+  const lightningDebugProgram = await linkProgramAsync(dispVertexShader, lightningDebugShader, null, 'lightning debug');
+  const vorticityProgram = await linkProgramAsync(simVertexShader, vorticityShader, null, 'vorticity');
+  const boundaryProgram = await linkProgramAsync(simVertexShader, boundaryShader, null, 'boundary');
+  const lightingProgram = await linkProgramAsync(simVertexShader, lightingShader, null, 'lighting');
   lightningIllumProgram = null;
-  const lightningLocationProgram = createProgram(simVertexShader, lightningLocationShader);
-  const setupProgram = createProgram(simVertexShader, setupShader);
-  const setupHeightProgram = createProgram(simVertexShader, setupHeightShader);
-  const sculptTerrainProgram = createProgram(simVertexShader, sculptTerrainShader);
-  const rasterizeTerrainProgram = createProgram(simVertexShader, rasterizeTerrainShader);
-  const rebuildHeightFromWallsProgram = createProgram(simVertexShader, rebuildHeightFromWallsShader);
-  const copyHeightToSunColumnProgram = createProgram(simVertexShader, copyHeightToSunColumnShader);
+  const lightningLocationProgram = await linkProgramAsync(simVertexShader, lightningLocationShader, null, 'lightning location');
+  const setupProgram = await linkProgramAsync(simVertexShader, setupShader, null, 'setup');
+  const setupHeightProgram = await linkProgramAsync(simVertexShader, setupHeightShader, null, 'setup height');
+  const sculptTerrainProgram = await linkProgramAsync(simVertexShader, sculptTerrainShader, null, 'sculpt terrain');
+  const rasterizeTerrainProgram = await linkProgramAsync(simVertexShader, rasterizeTerrainShader, null, 'rasterize terrain');
+  const rebuildHeightFromWallsProgram = await linkProgramAsync(simVertexShader, rebuildHeightFromWallsShader, null, 'rebuild height from walls');
+  const copyHeightToSunColumnProgram = await linkProgramAsync(simVertexShader, copyHeightToSunColumnShader, null, 'copy height to sun column');
   gl.deleteShader(simVertexShader);
 
-  const chargeDisplayProgram = createProgram(dispVertexShader, chargeDisplayShader);
-  const dropletSizeAccumProgram = createProgram(dropletSizeAccumVertexShader, dropletSizeAccumShader);
+  const chargeDisplayProgram = await linkProgramAsync(dispVertexShader, chargeDisplayShader, null, 'charge display');
+  const dropletSizeAccumProgram = await linkProgramAsync(dropletSizeAccumVertexShader, dropletSizeAccumShader, null, 'droplet size accum');
   gl.deleteShader(dropletSizeAccumVertexShader);
-  const dropletSizeDisplayProgram = createProgram(dispVertexShader, dropletSizeDisplayShader);
-  const temperatureDisplayProgram = createProgram(dispVertexShader, temperatureDisplayShader);
-  const temperatureChangeDisplayProgram = createProgram(dispVertexShader, temperatureChangeDisplayShader);
-  const airQualityDisplayProgram = createProgram(dispVertexShader, airQualityDisplayShader);
-  const humidityDisplayProgram = createProgram(dispVertexShader, humidityDisplayShader);
-  const thetaeDisplayProgram = createProgram(dispVertexShader, thetaeDisplayShader);
-  const dewpointDisplayProgram = createProgram(dispVertexShader, dewpointDisplayShader);
-  const pressureDisplayProgram = createProgram(dispVertexShader, pressureDisplayShader);
-  const wetbulbDisplayProgram = createProgram(dispVertexShader, wetbulbDisplayShader);
-  const precipTypeDisplayProgram = createProgram(dispVertexShader, precipTypeDisplayShader);
-  const precipDisplayProgram = createProgram(precipDisplayVertexShader, precipDisplayShader);
+  const dropletSizeDisplayProgram = await linkProgramAsync(dispVertexShader, dropletSizeDisplayShader, null, 'droplet size display');
+  const temperatureDisplayProgram = await linkProgramAsync(dispVertexShader, temperatureDisplayShader, null, 'temperature display');
+  const temperatureChangeDisplayProgram = await linkProgramAsync(dispVertexShader, temperatureChangeDisplayShader, null, 'temperature change display');
+  const airQualityDisplayProgram = await linkProgramAsync(dispVertexShader, airQualityDisplayShader, null, 'air quality display');
+  const humidityDisplayProgram = await linkProgramAsync(dispVertexShader, humidityDisplayShader, null, 'humidity display');
+  const thetaeDisplayProgram = await linkProgramAsync(dispVertexShader, thetaeDisplayShader, null, 'thetae display');
+  const dewpointDisplayProgram = await linkProgramAsync(dispVertexShader, dewpointDisplayShader, null, 'dewpoint display');
+  const pressureDisplayProgram = await linkProgramAsync(dispVertexShader, pressureDisplayShader, null, 'pressure display');
+  const wetbulbDisplayProgram = await linkProgramAsync(dispVertexShader, wetbulbDisplayShader, null, 'wetbulb display');
+  const precipTypeDisplayProgram = await linkProgramAsync(dispVertexShader, precipTypeDisplayShader, null, 'precip type display');
+  const precipDisplayProgram = await linkProgramAsync(precipDisplayVertexShader, precipDisplayShader, null, 'precip display');
   gl.deleteShader(precipDisplayVertexShader);
-  const universalDisplayProgram = createProgram(dispVertexShader, universalDisplayShader);
+  const universalDisplayProgram = await linkProgramAsync(dispVertexShader, universalDisplayShader, null, 'universal display');
   await loadingBar.set(82, 'Linking sky shader');
   await new Promise((resolve) => setTimeout(resolve, 40));
   let skyBackgroundDisplayProgram;
@@ -22217,18 +22246,15 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   }
   gl.deleteShader(realDispVertexShader);
 
-  const IRtempDisplayProgram = createProgram(dispVertexShader, IRtempDisplayShader);
+  const IRtempDisplayProgram = await linkProgramAsync(dispVertexShader, IRtempDisplayShader, null, 'i rtemp display');
   gl.deleteShader(dispVertexShader);
 
-  postProcessingProgram = createProgram(postProcessingVertexShader, postProcessingShader);
+  postProcessingProgram = await linkProgramAsync(postProcessingVertexShader, postProcessingShader, null, 'post processing');
   postProc_exposure_loc = gl.getUniformLocation(postProcessingProgram, 'exposure');
   postProc_saturation_loc = gl.getUniformLocation(postProcessingProgram, 'saturation');
   postProc_contrast_loc = gl.getUniformLocation(postProcessingProgram, 'contrast');
   postProc_bloomStrength_loc = gl.getUniformLocation(postProcessingProgram, 'bloomStrength');
-  const weather3DPresentationProgram = createProgram(
-    weather3DPresentationVertexShader,
-    weather3DPresentationFragmentShader
-  );
+  const weather3DPresentationProgram = await linkProgramAsync(weather3DPresentationVertexShader, weather3DPresentationFragmentShader, null, 'weather3 d presentation');
   gl.deleteShader(weather3DPresentationVertexShader);
   const weather3DPresentationVao = gl.createVertexArray();
   const weather3DPresentationBuffer = gl.createBuffer();
@@ -22376,8 +22402,8 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
     if (status) status.setAttribute('aria-hidden', enabled ? 'false' : 'true');
   }
 
-  const isolateBrightPartsProgram = createProgram(postProcessingVertexShader, isolateBrightPartsShader);
-  const bloomBlurProgram = createProgram(postProcessingVertexShader, bloomBlurShader);
+  const isolateBrightPartsProgram = await linkProgramAsync(postProcessingVertexShader, isolateBrightPartsShader, null, 'isolate bright parts');
+  const bloomBlurProgram = await linkProgramAsync(postProcessingVertexShader, bloomBlurShader, null, 'bloom blur');
 
   await loadingBar.set(86, 'Setting up textures');
 
@@ -22499,19 +22525,19 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
 
   const precipitationVertexShader = await loadShader('precipitationShader.vert');
   const precipitationShader = await loadShader('precipitationShader.frag');
-  const precipitationProgram = createProgram(precipitationVertexShader, precipitationShader, [ 'position_out', 'mass_out', 'density_out' ]);
+  const precipitationProgram = await linkProgramAsync(precipitationVertexShader, precipitationShader, [ 'position_out', 'mass_out', 'density_out' ], 'precipitation');
 
   // Radar display setup
   const radarVertexShader = await loadShader('dispShader.vert');
   const radarFragmentShader = await loadShader('radarDisplayShader.frag');
-  let radarDisplayProgram; try { radarDisplayProgram = createProgram(radarVertexShader, radarFragmentShader, []); } catch(e) { loadingBar.showError("Radar link error: " + e.message); throw e; }
+  let radarDisplayProgram; try { radarDisplayProgram = await linkProgramAsync(radarVertexShader, radarFragmentShader, [], 'radar display'); } catch(e) { loadingBar.showError("Radar link error: " + e.message); throw e; }
 
   const compositeRadarFragmentShader = await loadShader('compositeRadarDisplayShader.frag');
-  let compositeRadarDisplayProgram; try { compositeRadarDisplayProgram = createProgram(radarVertexShader, compositeRadarFragmentShader, []); } catch(e) { loadingBar.showError("Composite radar link error: " + e.message); throw e; }
+  let compositeRadarDisplayProgram; try { compositeRadarDisplayProgram = await linkProgramAsync(radarVertexShader, compositeRadarFragmentShader, [], 'composite radar display'); } catch(e) { loadingBar.showError("Composite radar link error: " + e.message); throw e; }
 
 
   const passthroughFragmentShader = await loadShader('passthroughShader.frag');
-  let passthroughProgram; try { passthroughProgram = createProgram(postProcessingVertexShader, passthroughFragmentShader, []); } catch(e) { loadingBar.showError("Passthrough link error: " + e.message); throw e; }
+  let passthroughProgram; try { passthroughProgram = await linkProgramAsync(postProcessingVertexShader, passthroughFragmentShader, [], 'passthrough'); } catch(e) { loadingBar.showError("Passthrough link error: " + e.message); throw e; }
   gl.deleteShader(postProcessingVertexShader);
 
   gl.useProgram(precipitationProgram);
@@ -28249,6 +28275,12 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
       return null;
     const cells = getSimCellCount();
     let warmup = 20;
+    if (precipGpuCapabilities.mobile) {
+      warmup = 36;
+      if (simRuntimeFrames < Math.floor(warmup * 0.35)) return 2;
+      if (simRuntimeFrames < Math.floor(warmup * 0.70)) return 4;
+      return simRuntimeFrames < warmup ? 6 : null;
+    }
     let firstCap = 3;
     let midCap = 8;
     let lastCap = 10;
@@ -35069,6 +35101,24 @@ drawNukeOverlay();
     gl.shaderSource(shader, shaderSource);
     // console.time('compileShader');
     gl.compileShader(shader);
+    // Keep shader compilation off the main-thread critical path on GPUs that
+    // support KHR_parallel_shader_compile. Querying COMPILE_STATUS too early can
+    // force a synchronous driver wait and freeze the startup screen.
+    if (parallelShaderCompileExt) {
+      const compileDeadline = performance.now() + 90000;
+      while (!gl.getShaderParameter(shader, parallelShaderCompileExt.COMPLETION_STATUS_KHR)) {
+        if (gl.isContextLost && gl.isContextLost())
+          throw new Error('WebGL context lost while compiling shader: ' + nameIn);
+        if (performance.now() >= compileDeadline) {
+          console.warn('Parallel shader compile wait timed out for "' + nameIn + '"; checking compile status.');
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    } else {
+      // Yield once so the browser can paint the loading state before status checks.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
     // console.timeEnd('compileShader')
 
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
