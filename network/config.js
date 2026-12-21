@@ -6,5 +6,5 @@
 (function(global) {
   'use strict';
   if (global.__WEATHER_PUBLIC_PLAY_URL == null)
-    global.__WEATHER_PUBLIC_PLAY_URL = 'https://weatherin2d.github.io/2D-Weather-Sandbox-Extra/';
+    global.__WEATHER_PUBLIC_PLAY_URL = 'https://sadra915.github.io/2D-Weather-Sandbox-Extra/';
 })(typeof window !== 'undefined' ? window : global);
