@@ -102,6 +102,8 @@
           if (typeof window.setGuiTool !== 'function') return;
           const accepted = window.setGuiTool(id);
           if (accepted === false) return;
+          // Selecting an actual tool switches back to draw/place mode automatically.
+          window.WS_MOBILE_NAV_MODE = id === 'TOOL_NONE';
           updateToolLabels();
           closeToolPicker();
         });
@@ -225,6 +227,8 @@
   function init() {
     if (!document.body || byId('wsMobileDock')) return;
     localizeHome();
+    // With no drawing tool selected, one-finger movement should navigate the map.
+    window.WS_MOBILE_NAV_MODE = true;
 
     const dock = document.createElement('section');
     dock.id = 'wsMobileDock';
