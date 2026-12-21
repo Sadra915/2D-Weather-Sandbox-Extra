@@ -852,6 +852,9 @@ var radarImageData = null;
 var radarGuiFolder = null;
 var radarOverlaySourceController = null;
 var radarAccumTexture = null;
+var radarAccumTextureNext = null;
+var radarAccumFrameBuff = null;
+var radarAccumGpuFboReady = false;
 var radarAccumData = null;
 var lightningIconsPauseClockMs = 0;
 var radarLightningCanvas = null;
@@ -1764,28 +1767,42 @@ function initRadarAccumTexture()
     return;
   const n = sim_res_x * sim_res_y;
   radarAccumData = new Float32Array(n * 4);
-  radarAccumTexture = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, radarAccumTexture);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, sim_res_x, sim_res_y, 0, gl.RGBA, gl.FLOAT, radarAccumData);
+  const createAccumTexture = () => {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, sim_res_x, sim_res_y, 0, gl.RGBA, gl.FLOAT, radarAccumData);
+    return texture;
+  };
+  radarAccumTexture = createAccumTexture();
+  radarAccumTextureNext = createAccumTexture();
 }
 
 function resetRadarAccumulation()
 {
   if (radarAccumData)
     radarAccumData.fill(0);
-  if (radarAccumTexture && gl) {
-    gl.bindTexture(gl.TEXTURE_2D, radarAccumTexture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, sim_res_x, sim_res_y, 0, gl.RGBA, gl.FLOAT, radarAccumData);
+  if (gl && radarAccumData) {
+    if (radarAccumTexture) {
+      gl.bindTexture(gl.TEXTURE_2D, radarAccumTexture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, sim_res_x, sim_res_y, 0, gl.RGBA, gl.FLOAT, radarAccumData);
+    }
+    if (radarAccumTextureNext) {
+      gl.bindTexture(gl.TEXTURE_2D, radarAccumTextureNext);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, sim_res_x, sim_res_y, 0, gl.RGBA, gl.FLOAT, radarAccumData);
+    }
   }
 }
 
 function updateRadarAccumTextureFromCache()
 {
   if (!anyRadarNeedsAccumTexture() || typeof frameBuff_1 === 'undefined')
+    return;
+  if (typeof window !== 'undefined' && typeof window.updateRadarAccumulationOnGpu === 'function'
+      && window.updateRadarAccumulationOnGpu())
     return;
   initRadarAccumTexture();
   const n = sim_res_x * sim_res_y;
@@ -22057,7 +22074,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
   // load shaders
-  const SHADER_ASSET_VERSION = 102; // curl/divergence MRT solver pass // bump to bust CDN/browser cache after shader edits
+  const SHADER_ASSET_VERSION = 103; // MRT core solver + GPU radar accumulation // bump to bust CDN/browser cache after shader edits
 
   var commonSource = await loadSourceFile('shaders/common.glsl');
   var commonDisplaySource = await loadSourceFile('shaders/commonDisplay.glsl');
@@ -22522,6 +22539,60 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   gl.bindVertexArray(null);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
 
+  // GPU-side radar accumulation: keep all pixels resident on the GPU. This
+  // removes the full-grid readPixels + JS log/pow loop + texImage2D upload.
+  window.updateRadarAccumulationOnGpu = function() {
+    if (!radarAccumUpdateProgram || !cachedWaterTexture)
+      return false;
+    initRadarAccumTexture();
+    if (!radarAccumTexture || !radarAccumTextureNext)
+      return false;
+    if (!radarAccumFrameBuff)
+      radarAccumFrameBuff = gl.createFramebuffer();
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, radarAccumFrameBuff);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
+      gl.TEXTURE_2D, radarAccumTextureNext, 0);
+    gl.drawBuffers([ gl.COLOR_ATTACHMENT0 ]);
+    if (!radarAccumGpuFboReady) {
+      radarAccumGpuFboReady = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      if (!radarAccumGpuFboReady) {
+        console.warn('GPU radar accumulation unavailable; using CPU fallback.');
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.bindVertexArray(fluidVao);
+        return false;
+      }
+    }
+
+    const updateFreq = Math.max(1, Math.round(guiControls.radarUpdateFrequency || 1));
+    const dtHours = timePerIteration * updateFreq;
+    gl.viewport(0, 0, sim_res_x, sim_res_y);
+    gl.disable(gl.BLEND);
+    gl.useProgram(radarAccumUpdateProgram);
+    gl.bindVertexArray(postProcessingVao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, cachedWaterTexture);
+    gl.uniform1i(uloc_radarAccum_waterTex, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, radarAccumTexture);
+    gl.uniform1i(uloc_radarAccum_previousTex, 1);
+    gl.uniform1f(uloc_radarAccum_dtHours, dtHours);
+    gl.uniform3f(uloc_radarAccum_decay,
+      Math.exp(-dtHours / 1.0),
+      Math.exp(-dtHours / 3.0),
+      Math.exp(-dtHours / 24.0));
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    const previous = radarAccumTexture;
+    radarAccumTexture = radarAccumTextureNext;
+    radarAccumTextureNext = previous;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindVertexArray(fluidVao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    return true;
+  };
 
   // Precipitation setup
 
@@ -22533,6 +22604,14 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   const radarVertexShader = await loadShader('dispShader.vert');
   const radarFragmentShader = await loadShader('radarDisplayShader.frag');
   let radarDisplayProgram; try { radarDisplayProgram = await linkProgramAsync(radarVertexShader, radarFragmentShader, [], 'radar display'); } catch(e) { loadingBar.showError("Radar link error: " + e.message); throw e; }
+
+  const radarAccumUpdateShader = await loadShader('radarAccumUpdateShader.frag');
+  const radarAccumUpdateProgram = await linkProgramAsync(
+    postProcessingVertexShader, radarAccumUpdateShader, [], 'radar accumulation update');
+  const uloc_radarAccum_waterTex = gl.getUniformLocation(radarAccumUpdateProgram, 'waterTex');
+  const uloc_radarAccum_previousTex = gl.getUniformLocation(radarAccumUpdateProgram, 'previousAccumTex');
+  const uloc_radarAccum_dtHours = gl.getUniformLocation(radarAccumUpdateProgram, 'dtHours');
+  const uloc_radarAccum_decay = gl.getUniformLocation(radarAccumUpdateProgram, 'decayFactors');
 
   const compositeRadarFragmentShader = await loadShader('compositeRadarDisplayShader.frag');
   let compositeRadarDisplayProgram; try { compositeRadarDisplayProgram = await linkProgramAsync(radarVertexShader, compositeRadarFragmentShader, [], 'composite radar display'); } catch(e) { loadingBar.showError("Composite radar link error: " + e.message); throw e; }

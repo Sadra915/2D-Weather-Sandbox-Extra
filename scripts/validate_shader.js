@@ -18,6 +18,7 @@ const DEFAULT_SHADERS = [
   'pressureRowMeanShader.frag',
   'capeShader.frag',
   'curlDivergenceShader.frag',
+  'radarAccumUpdateShader.frag',
 ];
 
 function expandIncludes(src)
