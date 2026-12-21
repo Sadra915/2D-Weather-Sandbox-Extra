@@ -27583,10 +27583,19 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
 
   function uploadSunColumnTexture()
   {
-    if (!sunColumnData || !sunColumnTexture)
+    if (!sunColumnData || !sunColumnTexture || (gl.isContextLost && gl.isContextLost()))
       return;
-    gl.bindTexture(gl.TEXTURE_2D, sunColumnTexture);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sim_res_x, 1, gl.RGBA, gl.FLOAT, sunColumnData);
+
+    // Updating the per-column sun texture must not replace whichever sampler
+    // happened to be bound on the currently active texture unit. GUI time/solar
+    // changes can run between render passes, so preserve and restore that binding.
+    const previousTextureBinding = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, sunColumnTexture);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sim_res_x, 1, gl.RGBA, gl.FLOAT, sunColumnData);
+    } finally {
+      gl.bindTexture(gl.TEXTURE_2D, previousTextureBinding);
+    }
   }
 
   function uploadClimateUniforms()

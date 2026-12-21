@@ -43,7 +43,7 @@
     <script type="text/javascript" src="shaderMenu/shaderRuntime.js?v=adreno-profile-texture-20261221"></script>
     <script type="text/javascript" src="shaderMenu/shaderMenu.js?v=adreno-profile-texture-20261221"></script>
     <script type="text/javascript" src="aviationTraffic.js?v=adreno-profile-texture-20261221"></script>
-    <script type="text/javascript" src="app.js?v=github-pages-startfix-20261221"></script>
+    <script type="text/javascript" src="app.js?v=github-pages-mobile-start-sun-state-20261221"></script>
     <link rel="shortcut icon" type="image/x-icon" href="favicon.ico?v=adreno-profile-texture-20261221">
     <link rel="stylesheet" href="styles/overlays.css?v=adreno-profile-texture-20261221">
     <style>
@@ -1635,6 +1635,9 @@
             <small style="display:block; max-width: 720px; margin-bottom: 12px; opacity:0.85;">
                 Resamples the saved weather and terrain instead of starting over. Simulation height sets the top altitude; leave unchecked to load the save unchanged.
             </small>
+            <p id="mobileStartupNotice" style="display:none;max-width:720px;margin:8px 0;padding:9px 11px;border:1px solid rgba(95,190,255,.4);border-radius:8px;background:rgba(0,35,55,.55);color:#eaf6ff;font-size:13px;">
+                Mobile startup profile: 1300 × 300 cells (40 m vertical spacing). Sky, sunlight, HDR, Bloom and display shaders remain enabled.
+            </p>
             <input type="button" id="mpCreateSimBtn" value="Create New Simulation" onclick="startWeatherSandboxFromMenu()" />
             <p id="startupActionStatus" role="status" aria-live="polite" style="display:none;max-width:720px;margin:10px 0;padding:10px 12px;border:1px solid rgba(168,218,220,.45);border-radius:8px;background:rgba(0,20,30,.72);color:#eaf6ff;font-size:14px;"></p>
             <script>
@@ -1675,6 +1678,31 @@
                         show('Startup failed: ' + (error && error.message ? error.message : String(error)));
                     }
                 };
+
+                // Detect phones/tablets and choose a safer default simulation grid.
+                // This lowers the physics grid workload only; it does not disable or
+                // downscale the sky, sunlight, HDR/Bloom, or display shaders.
+                (function applyMobileStartupDefaults() {
+                    var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+                    try {
+                        isMobile = isMobile || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
+                    } catch (e) { /* keep user-agent detection */ }
+                    if (!isMobile) return;
+
+                    var xRange = document.getElementById('simResSelX');
+                    var xInput = document.getElementById('simResInputX');
+                    var xOutput = document.getElementById('simResShowX');
+                    if (xRange) xRange.value = '1300';
+                    if (xInput) xInput.value = '1300';
+                    if (xOutput) xOutput.value = '1300';
+
+                    var properties = document.getElementById('simWorldProperties');
+                    if (properties)
+                        properties.innerHTML = 'cellHeight: 40.0 m &nbsp;&nbsp;&nbsp; Simulation width: 52.0 km';
+
+                    var notice = document.getElementById('mobileStartupNotice');
+                    if (notice) notice.style.display = 'block';
+                })();
             </script>
             <div id="homeStartupPresets" class="home-startup-presets">
                 <button type="button" id="homeUltraRealisticBtn" class="home-preset-btn" aria-pressed="true">Photorealistic display: ON</button>
