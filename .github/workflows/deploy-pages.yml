@@ -24,6 +24,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Node for shader validation
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install validation dependencies
+        run: npm ci
+
+      - name: Validate JavaScript and core GLSL shaders
+        run: |
+          node --check app.js
+          npm run validate:shaders
+
       - name: Configure Pages
         uses: actions/configure-pages@v4
 
