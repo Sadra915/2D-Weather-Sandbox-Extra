@@ -22057,7 +22057,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
   // load shaders
-  const SHADER_ASSET_VERSION = 101; // bump to bust CDN/browser cache after shader edits
+  const SHADER_ASSET_VERSION = 102; // curl/divergence MRT solver pass // bump to bust CDN/browser cache after shader edits
 
   var commonSource = await loadSourceFile('shaders/common.glsl');
   var commonDisplaySource = await loadSourceFile('shaders/commonDisplay.glsl');
@@ -22076,6 +22076,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   const advectionShader = await loadShader('advectionShader.frag');
   const curlShader = await loadShader('curlShader.frag');
   const divergenceShader = await loadShader('divergenceShader.frag');
+  const curlDivergenceShader = await loadShader('curlDivergenceShader.frag');
   const capeShader = await loadShader('capeShader.frag');
   const chargeShader = await loadShader('chargeShader.frag');
   const lightningSummaryShader = await loadShader('lightningSummaryShader.frag');
@@ -22151,6 +22152,7 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   const advectionProgram = await linkProgramAsync(simVertexShader, advectionShader, null, 'advection');
   const curlProgram = await linkProgramAsync(simVertexShader, curlShader, null, 'curl');
   const divergenceProgram = await linkProgramAsync(simVertexShader, divergenceShader, null, 'divergence');
+  const curlDivergenceProgram = await linkProgramAsync(simVertexShader, curlDivergenceShader, null, 'curl divergence MRT');
   const capeProgram = await linkProgramAsync(simVertexShader, capeShader, null, 'cape');
   const chargeProgram = await linkProgramAsync(simVertexShader, chargeShader, null, 'charge');
   const lightningSummaryProgram = await linkProgramAsync(simVertexShader, lightningSummaryShader, null, 'lightning summary');
@@ -22936,6 +22938,8 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   const frameBuff_1 = gl.createFramebuffer();
 
   const curlFrameBuff = gl.createFramebuffer();
+  const curlDivergenceFrameBuff = gl.createFramebuffer();
+  let curlDivergenceMrtEnabled = false;
   const heightFrameBuff_0 = gl.createFramebuffer();
   const heightFrameBuff_1 = gl.createFramebuffer();
   const sunColumnFrameBuff = gl.createFramebuffer();
@@ -23203,6 +23207,19 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, divergenceFrameBuff);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, divergenceTexture, 0);
+
+  // Fast path: calculate curl + divergence in one full-grid pass.
+  // Keep the original single-target FBOs alive as a compatibility fallback.
+  if ((gl.getParameter(gl.MAX_DRAW_BUFFERS) || 0) >= 2
+      && (gl.getParameter(gl.MAX_COLOR_ATTACHMENTS) || 0) >= 2) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, curlDivergenceFrameBuff);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, curlTexture, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, divergenceTexture, 0);
+    gl.drawBuffers([ gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1 ]);
+    curlDivergenceMrtEnabled = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    if (!curlDivergenceMrtEnabled)
+      console.warn('Curl/divergence MRT unavailable; using the original two-pass solver.');
+  }
 
   gl.bindTexture(gl.TEXTURE_2D, capeTexture);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, sim_res_x, sim_res_y, 0, gl.RED, gl.FLOAT, null);
@@ -26191,6 +26208,10 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
   gl.useProgram(divergenceProgram);
   gl.uniform2f(gl.getUniformLocation(divergenceProgram, 'texelSize'), texelSizeX, texelSizeY);
   gl.uniform1i(gl.getUniformLocation(divergenceProgram, 'baseTex'), 0);
+
+  gl.useProgram(curlDivergenceProgram);
+  gl.uniform2f(gl.getUniformLocation(curlDivergenceProgram, 'texelSize'), texelSizeX, texelSizeY);
+  gl.uniform1i(gl.getUniformLocation(curlDivergenceProgram, 'baseTex'), 0);
 
   gl.useProgram(capeProgram);
   gl.uniform2f(gl.getUniformLocation(capeProgram, 'resolution'), sim_res_x, sim_res_y);
@@ -32747,21 +32768,28 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
             gl.drawBuffers([ gl.COLOR_ATTACHMENT0, gl.NONE, gl.COLOR_ATTACHMENT2 ]);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-            // calc curl + divergence (legacy: every iteration)
+            // Curl + divergence share the same 3 velocity samples. On GPUs with
+            // two color attachments, compute both fields in one MRT pass; retain the
+            // original two-pass path on any incomplete/unsupported framebuffer.
             if (!guiControls.skipCurlCalculation) {
-              gl.useProgram(curlProgram);
               gl.activeTexture(gl.TEXTURE0);
               gl.bindTexture(gl.TEXTURE_2D, baseTexture_1);
-              gl.bindFramebuffer(gl.FRAMEBUFFER, curlFrameBuff);
-              gl.drawBuffers([ gl.COLOR_ATTACHMENT0 ]);
-              gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+              if (curlDivergenceMrtEnabled) {
+                gl.useProgram(curlDivergenceProgram);
+                gl.bindFramebuffer(gl.FRAMEBUFFER, curlDivergenceFrameBuff);
+                gl.drawBuffers([ gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1 ]);
+                gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+              } else {
+                gl.useProgram(curlProgram);
+                gl.bindFramebuffer(gl.FRAMEBUFFER, curlFrameBuff);
+                gl.drawBuffers([ gl.COLOR_ATTACHMENT0 ]);
+                gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-              gl.useProgram(divergenceProgram);
-              gl.activeTexture(gl.TEXTURE0);
-              gl.bindTexture(gl.TEXTURE_2D, baseTexture_1);
-              gl.bindFramebuffer(gl.FRAMEBUFFER, divergenceFrameBuff);
-              gl.drawBuffers([ gl.COLOR_ATTACHMENT0 ]);
-              gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+                gl.useProgram(divergenceProgram);
+                gl.bindFramebuffer(gl.FRAMEBUFFER, divergenceFrameBuff);
+                gl.drawBuffers([ gl.COLOR_ATTACHMENT0 ]);
+                gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+              }
             }
 
             // calc CAPE
