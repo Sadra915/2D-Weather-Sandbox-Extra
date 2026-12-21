@@ -2698,9 +2698,10 @@ function bindAdvectionProfileTexture()
 {
   if (!advectionProfileTexture)
     return;
+  const previousActiveTexture = gl.getParameter(gl.ACTIVE_TEXTURE);
   gl.activeTexture(gl.TEXTURE0 + ADVECTION_PROFILE_TEXTURE_UNIT);
   gl.bindTexture(gl.TEXTURE_2D, advectionProfileTexture);
-  gl.activeTexture(gl.TEXTURE3);
+  gl.activeTexture(previousActiveTexture);
 }
 
 /** Whole-hPa isobar spacing giving about guiControls.isobarCount lines from the surface to the model top. */
