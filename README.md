@@ -2,7 +2,7 @@
 
 ## Play online
 
-**[Play the simulation](https://sadra915.github.io/2D-Weather-Sandbox-Extra/)** — browser version of this fork; GitHub Pages must be enabled once in Settings → Pages.
+**[Play the simulation](https://sadra-2d-weather-sandbox-extra.onrender.com/)** — live single-player browser build of this fork.
 
 Multiplayer co-op is still **work-in-progress** (may be laggy or glitchy). The single-player weather simulation is the primary experience. For local multiplayer testing, run `npm start` and share your LAN URL.
 
@@ -150,16 +150,15 @@ Open **http://localhost:8080** in your browser. Multiplayer works automatically 
 
 Note: Live Server does **not** include multiplayer. Use **Open in browser** in the menu (points at GitHub Pages) or run `npm start` for local multiplayer.
 
-## Deploy online (GitHub Pages — recommended)
+## Play online and deployment
 
-The simulation is hosted on **GitHub Pages** so it stays free and does not depend on Render monthly quotas.
+The live single-player simulation is published as a **Render Static Site** at **https://sadra-2d-weather-sandbox-extra.onrender.com/**. It deploys automatically from this repository's `main` branch whenever a commit is pushed.
 
-1. Push to GitHub (`main` branch).
-2. In the repo go to **Settings → Pages** → Source: **GitHub Actions** (the included [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) deploys automatically on push to `main`).
-3. When the workflow finishes, open **https://sadra915.github.io/2D-Weather-Sandbox-Extra/**
-4. In this fork, set **Settings → General → Website** to `https://sadra915.github.io/2D-Weather-Sandbox-Extra/`.
+Static hosting is free of monthly compute charges; outbound bandwidth and build minutes count toward the workspace's included monthly allowances. Multiplayer is not included in this static build because it requires the separate Node/WebSocket server.
 
-[`network/config.js`](network/config.js) and [`package.json`](package.json) `homepage` point at this fork's URL for local copies and the “Open in browser” button.
+For an alternative GitHub Pages host, open **Settings → Pages**, choose **GitHub Actions** as the source, and use the included [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml).
+
+[`network/config.js`](network/config.js) and [`package.json`](package.json) `homepage` point at the Render play URL used by the “Open in browser” button.
 
 ### Optional: Render (multiplayer relay)
 
