@@ -21598,58 +21598,88 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
 
 
   var wasTwoFingerTouchBefore = false;
-
   var previousTouches;
+  var mobileTouchLastX = null;
+  var mobileTouchLastY = null;
 
-
-  canvas.addEventListener('touchstart', function(event) { event.preventDefault(); }, {passive : false});
+  // Touch navigation is an explicit mobile mode: one finger pans, while the
+  // default mode keeps one-finger painting. Pinch remains zoom in both modes.
+  canvas.addEventListener('touchstart', function(event) {
+    event.preventDefault();
+    if (event.touches.length === 1) {
+      mobileTouchLastX = event.touches[0].clientX;
+      mobileTouchLastY = event.touches[0].clientY;
+    } else {
+      mobileTouchLastX = null;
+      mobileTouchLastY = null;
+    }
+  }, {passive : false});
 
   canvas.addEventListener('touchend', function(event) {
     event.preventDefault();
-    if (event.touches.length == 0) { // all fingers released
+    if (event.touches.length === 0) {
       leftMousePressed = false;
-      //   }else if(event.touches.length == 1){
       wasTwoFingerTouchBefore = false;
       previousTouches = null;
+      mobileTouchLastX = null;
+      mobileTouchLastY = null;
 
       if (SETUP_MODE) {
         startSimulation();
       }
+    } else if (event.touches.length === 1) {
+      // Continue cleanly with the remaining finger after a two-finger gesture.
+      leftMousePressed = false;
+      wasTwoFingerTouchBefore = false;
+      previousTouches = null;
+      mobileTouchLastX = event.touches[0].clientX;
+      mobileTouchLastY = event.touches[0].clientY;
     }
   }, {passive : false});
 
   canvas.addEventListener('touchmove', function(event) {
     event.preventDefault();
 
-    if (event.touches.length == 1) { // single finger
+    if (event.touches.length === 1) {
+      const touch = event.touches[0];
+      mouseX = touch.clientX;
+      mouseY = touch.clientY;
 
-      // debugLog(event.touches[0]);
       if (!wasTwoFingerTouchBefore) {
-        leftMousePressed = true; // treat just like holding left mouse button
-        mouseX = event.touches[0].clientX;
-        mouseY = event.touches[0].clientY;
+        if (window.WS_MOBILE_NAV_MODE) {
+          leftMousePressed = false;
+          if (mobileTouchLastX !== null && mobileTouchLastY !== null && !isCinematicCameraActive()) {
+            cam.changeViewXpos(((touch.clientX - mobileTouchLastX) / cam.curZoom / canvas.width) * 2.0);
+            cam.changeViewYpos(-((touch.clientY - mobileTouchLastY) / cam.curZoom / canvas.width) * 2.0);
+          }
+        } else {
+          leftMousePressed = true;
+        }
       }
+      mobileTouchLastX = touch.clientX;
+      mobileTouchLastY = touch.clientY;
     } else {
       leftMousePressed = false;
 
-      if (event.touches.length == 2 && previousTouches && previousTouches.length == 2) // 2 finger zoom
-      {
-        mouseX = (event.touches[0].clientX + event.touches[1].clientX) / 2.0;          // position inbetween two fingers
-        mouseY = (event.touches[0].clientY + event.touches[1].clientY) / 2.0;
+      if (event.touches.length === 2 && previousTouches && previousTouches.length === 2) {
+        const touchA = event.touches[0];
+        const touchB = event.touches[1];
+        mouseX = (touchA.clientX + touchB.clientX) / 2.0;
+        mouseY = (touchA.clientY + touchB.clientY) / 2.0;
 
-        let prevXsep = previousTouches[0].clientX - previousTouches[1].clientX;
-        let prevYsep = previousTouches[0].clientY - previousTouches[1].clientY;
-        let prevSep = Math.sqrt(prevXsep * prevXsep + prevYsep * prevYsep);
+        const prevXsep = previousTouches[0].clientX - previousTouches[1].clientX;
+        const prevYsep = previousTouches[0].clientY - previousTouches[1].clientY;
+        const prevSep = Math.sqrt(prevXsep * prevXsep + prevYsep * prevYsep);
+        const curXsep = touchA.clientX - touchB.clientX;
+        const curYsep = touchA.clientY - touchB.clientY;
+        const curSep = Math.sqrt(curXsep * curXsep + curYsep * curYsep);
 
-        let curXsep = event.touches[0].clientX - event.touches[1].clientX;
-        let curYsep = event.touches[0].clientY - event.touches[1].clientY;
-        let curSep = Math.sqrt(curXsep * curXsep + curYsep * curYsep);
-
-        cam.zoomAtMousePos((curSep / prevSep) - 1.0);
+        if (prevSep > 0.001)
+          cam.zoomAtMousePos((curSep / prevSep) - 1.0);
 
         if (wasTwoFingerTouchBefore && !isCinematicCameraActive()) {
-          cam.changeViewYpos(((mouseX - prevMouseX) / cam.curZoom / canvas.width) * 2.0);
-          cam.changeViewYpos(((mouseY - prevMouseY) / cam.curZoom / canvas.width) * 2.0);
+          cam.changeViewXpos(((mouseX - prevMouseX) / cam.curZoom / canvas.width) * 2.0);
+          cam.changeViewYpos(-((mouseY - prevMouseY) / cam.curZoom / canvas.width) * 2.0);
         }
         wasTwoFingerTouchBefore = true;
         prevMouseX = mouseX;
@@ -21657,7 +21687,10 @@ function drawSkewWindBarb(ctx, stemX, y, uMs, vMs)
       }
     }
 
-    previousTouches = event.touches;
+    // Snapshot touch coordinates; do not retain a potentially live TouchList.
+    previousTouches = Array.from(event.touches).map(function(touch) {
+      return { clientX: touch.clientX, clientY: touch.clientY };
+    });
   }, {passive : false});
 
 
