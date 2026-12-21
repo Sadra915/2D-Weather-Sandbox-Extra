@@ -4469,9 +4469,18 @@ function collectOverlayScanReadback(record)
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
   } catch (e) {
     try { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); } catch (_) {}
-    console.warn('Async overlay readback collection failed:', e && e.message ? e.message : e);
+    console.warn('Async overlay readback collection failed; retrying with the direct readback path:',
+      e && e.message ? e.message : e);
+    // If the driver rejects PBO collection, recover the same requested snapshot
+    // through the original path rather than consuming partially copied buffers.
+    try {
+      readOverlayScanTextures(record.needCharge, record.frameBuff, record.chargeBuff);
+    } catch (fallbackError) {
+      console.error('Direct overlay readback fallback also failed:',
+        fallbackError && fallbackError.message ? fallbackError.message : fallbackError);
+    }
     disposeOverlayReadback(record);
-    return false;
+    return true;
   }
 
   disposeOverlayReadback(record);
@@ -4534,6 +4543,8 @@ function beginOverlayScanReadback(needCharge, frameBuff, chargeBuff)
       waterAll: overlayScan.waterAll,
       wallAll: overlayScan.wallAll,
       chargeAll: chargeBytes > 0 ? overlayScan.chargeAll : null,
+      needCharge: chargeBytes > 0,
+      frameBuff, chargeBuff,
     };
     return true;
   } catch (e) {
