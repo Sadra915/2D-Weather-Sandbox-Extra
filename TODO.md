@@ -92,6 +92,7 @@
 - [x] Meteogram / time-height panel
 - [x] Scenario packs
 - [x] Simulation replay + free-run forecast
+- [x] Explainable weather event journal (opt-in hazard clustering and lifecycle)
 
 # In Progress
 - [ ] Project polish pass (docs sync, shared overlay CSS, Advanced GUI labels)
