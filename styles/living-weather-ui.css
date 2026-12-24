@@ -1,0 +1,158 @@
+/*
+ * Living Weather visual polish layer.
+ * Presentation only: does not alter simulation shaders, fields, or solver state.
+ */
+:root {
+  color-scheme: dark;
+  --lw-bg: rgba(8, 17, 30, .94);
+  --lw-bg-raised: rgba(17, 31, 49, .96);
+  --lw-bg-soft: rgba(255, 255, 255, .055);
+  --lw-line: rgba(160, 194, 226, .22);
+  --lw-line-strong: rgba(126, 190, 235, .48);
+  --lw-text: #edf6ff;
+  --lw-muted: #a9bfd3;
+  --lw-accent: #65b9ed;
+  --lw-accent-soft: rgba(63, 155, 213, .18);
+  --lw-radius: 12px;
+  --lw-shadow: 0 14px 42px rgba(0, 0, 0, .34);
+}
+
+/* Consistent control-room chrome for dat.GUI and floating analysis panels. */
+.dg.ac .dg.main,
+.dg .property-name,
+.dg .c,
+.dg li.title,
+.dg .close-button {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.dg.ac .dg.main {
+  color: var(--lw-text);
+  text-shadow: none;
+}
+.dg .dg.main {
+  border: 1px solid var(--lw-line);
+  border-radius: var(--lw-radius);
+  overflow: hidden;
+  background: var(--lw-bg);
+  box-shadow: var(--lw-shadow);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.dg li:not(.folder) {
+  border-left: 0 !important;
+  border-bottom-color: rgba(255,255,255,.07) !important;
+}
+.dg li.title {
+  color: #eaf5ff !important;
+  background: linear-gradient(110deg, rgba(23, 55, 82, .98), rgba(15, 30, 48, .98)) !important;
+  border-bottom: 1px solid var(--lw-line) !important;
+  letter-spacing: .015em;
+}
+.dg .cr {
+  background: rgba(255,255,255,.025);
+  border-left: 2px solid transparent;
+}
+.dg .cr:hover {
+  background: rgba(83, 163, 216, .10);
+  border-left-color: var(--lw-accent);
+}
+.dg .property-name {
+  color: #d7e8f7;
+  font-size: 11px;
+}
+.dg input,
+.dg select {
+  color: var(--lw-text) !important;
+  accent-color: var(--lw-accent);
+}
+.dg input[type="text"],
+.dg input[type="number"] {
+  background: rgba(4, 12, 22, .72) !important;
+  border: 1px solid var(--lw-line) !important;
+  border-radius: 5px;
+  padding: 3px 5px;
+}
+.dg .c .slider {
+  background: rgba(119, 151, 181, .2);
+  border-radius: 99px;
+}
+.dg .c .slider-fg {
+  background: linear-gradient(90deg, #2879ad, #74c8f2);
+  border-radius: 99px;
+}
+.dg .c .slider:hover .slider-fg { background: #8bd5fa; }
+.dg .cr.boolean .property-name { color: #d9e8f4; }
+.dg .cr.boolean .c input { accent-color: #51b58c; }
+.dg .close-button {
+  color: #d8eaff !important;
+  background: rgba(8, 18, 30, .95) !important;
+  border-top: 1px solid var(--lw-line) !important;
+}
+.dg .close-button:hover { background: rgba(35, 83, 119, .95) !important; }
+
+/* Shared floating tools. */
+.ws-overlay-panel,
+#soundingContainer,
+#wxEventJournal {
+  border-color: var(--lw-line) !important;
+  border-radius: var(--lw-radius) !important;
+  box-shadow: var(--lw-shadow) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.ws-overlay-header {
+  background: linear-gradient(110deg, rgba(24, 53, 78, .98), rgba(12, 25, 42, .98)) !important;
+  border-bottom-color: var(--lw-line) !important;
+}
+.ws-overlay-title { color: var(--lw-text); }
+.ws-overlay-panel button,
+.ws-overlay-panel select,
+.ws-overlay-btn {
+  border-color: var(--lw-line);
+  transition: background-color .16s ease, border-color .16s ease, transform .16s ease;
+}
+.ws-overlay-panel button:hover,
+.ws-overlay-btn:hover {
+  background: var(--lw-accent-soft);
+  border-color: var(--lw-line-strong);
+}
+.ws-overlay-panel button:active,
+.ws-overlay-btn:active { transform: translateY(1px); }
+
+/* Accessible keyboard focus without changing pointer interactions. */
+:where(button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--lw-accent);
+  outline-offset: 2px;
+}
+button, input, select, textarea { font-family: inherit; }
+::selection { background: rgba(66, 157, 214, .34); color: #fff; }
+
+/* Keep overlays inside short landscape screens and account for phone cutouts. */
+@media (max-width: 900px), (pointer: coarse) {
+  .dg.ac {
+    right: max(8px, env(safe-area-inset-right)) !important;
+    top: max(8px, env(safe-area-inset-top)) !important;
+    max-height: min(68dvh, 620px);
+  }
+  .dg .dg.main {
+    max-height: min(68dvh, 620px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .ws-overlay-panel {
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 24px);
+  }
+}
+@media (max-width: 600px) and (orientation: landscape) {
+  .dg.ac { max-width: min(46vw, 340px); }
+  .dg .dg.main { max-height: 78dvh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
