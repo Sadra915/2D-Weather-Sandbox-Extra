@@ -19,6 +19,7 @@ This project aims to produce a semirealistic two-dimensional, realtime, interact
 - **Dryline & sea-breeze tools** — synoptic moisture/thermal boundaries
 - **Meteogram** — time-height panel from weather stations (double-click a station)
 - **Replay & forecast** — record keyframes, scrub playback, free-run forecast then restore IC
+- **Weather Event Journal** — opt-in, explainable clustering of the existing sounding hazard diagnostics into developing / active / ended event records
 - **Shader Menu** — look packs, cloud/rain controls, custom sky textures
 - **Photorealistic display** — natural cloud-shadow color, softer highlights and atmospheric depth; enabled for new simulations
 - **Mobile GPU compatibility** — advection sounding profiles use an `RGBA32F` texture instead of oversized fragment uniforms; supported mobile GPUs keep the full precipitation particle density, HDR/Bloom, atmospheric-lighting resolution and shader detail by default. The Performance preset remains manual.
