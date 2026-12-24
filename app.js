@@ -781,6 +781,7 @@ const guiControls_default = {
   stormTrackOverlay : false, // canvas trails of precip/CAPE cores
   outflowOverlay : false, // canvas markers for cold-pool / gust-front edges
   labelsOverlay : false, // world-space cloud type / weather event names
+  weatherEventJournal : false, // infer and record weather events from sounding scans
   tornadoDetectionOverlay : false, // near-surface vortex markers with wind delta / EF
   tornadoDetectionUpdateFreq : 8, // sim iterations between tornado detection rescans
   warningsOverlay : true, // NWS-style watches / MDs / warnings boxes
@@ -4312,7 +4313,7 @@ function getSoundingOverlayBarWidth()
 
 function overlayOthersWantScan()
 {
-  return !!(guiControls && (guiControls.stormTrackOverlay || guiControls.outflowOverlay || guiControls.labelsOverlay || guiControls.tornadoDetectionOverlay));
+  return !!(guiControls && (guiControls.stormTrackOverlay || guiControls.outflowOverlay || guiControls.labelsOverlay || guiControls.tornadoDetectionOverlay || guiControls.weatherEventJournal));
 }
 
 function getEasOverlayBarWidth()
@@ -4740,12 +4741,12 @@ function clearOutflowFronts()
 
 function overlayWantsBackgroundSoundingScan()
 {
-  return !!(guiControls && (guiControls.stormTrackOverlay || guiControls.outflowOverlay || guiControls.labelsOverlay || guiControls.tornadoDetectionOverlay || guiControls.warningsOverlay || guiControls.easAlertsEnabled));
+  return !!(guiControls && (guiControls.stormTrackOverlay || guiControls.outflowOverlay || guiControls.labelsOverlay || guiControls.tornadoDetectionOverlay || guiControls.weatherEventJournal || guiControls.warningsOverlay || guiControls.easAlertsEnabled));
 }
 
 function overlayScanNeedsHazards()
 {
-  return !!(guiControls && (guiControls.labelsOverlay || guiControls.warningsOverlay || guiControls.easAlertsEnabled));
+  return !!(guiControls && (guiControls.labelsOverlay || guiControls.weatherEventJournal || guiControls.warningsOverlay || guiControls.easAlertsEnabled));
 }
 
 function runSilentTornadoScan()
@@ -4945,6 +4946,10 @@ function tickOverlayScan()
       else if (guiControls.warningsOverlay || guiControls.easAlertsEnabled)
         runSilentTornadoScan();
       updateEasFromPending(overlayScan.pending);
+      const weatherEventsApi = window.WeatherSandbox && window.WeatherSandbox.weatherEvents;
+      if (guiControls.weatherEventJournal && weatherEventsApi && typeof weatherEventsApi.detect === 'function') {
+        weatherEventsApi.detect(overlayScan.pending, { iterNum: iterNum, simTime: (typeof simDateTime !== 'undefined' && simDateTime) ? simDateTime.toISOString() : null });
+      }
       overlayScan.active = false;
       overlayScan.readbackReady = false;
       overlayScan.lastFinishIter = iterNum;
@@ -13303,6 +13308,8 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
     guiControls.outflowOverlay = guiControls_default.outflowOverlay;
   if (guiControls.labelsOverlay === undefined)
     guiControls.labelsOverlay = guiControls_default.labelsOverlay;
+  if (guiControls.weatherEventJournal === undefined)
+    guiControls.weatherEventJournal = guiControls_default.weatherEventJournal;
   if (guiControls.tornadoDetectionOverlay === undefined)
     guiControls.tornadoDetectionOverlay = guiControls_default.tornadoDetectionOverlay;
   if (guiControls.warningsOverlay === undefined)
@@ -14587,6 +14594,13 @@ async function mainScript(initialBaseTex, initialWaterTex, initialWallTex, initi
         }
       })
       .name('Labels Overlay');
+    displayOverlays.add(guiControls, 'weatherEventJournal')
+      .onChange(function() {
+        const api = window.WeatherSandbox && window.WeatherSandbox.weatherEvents;
+        if (api && api.setEnabled) api.setEnabled(guiControls.weatherEventJournal);
+        overlayScan.lastFinishIter = -9999;
+      })
+      .name('Weather Event Journal');
     displayOverlays.add(guiControls, 'tornadoDetectionOverlay')
       .onChange(function() {
         if (!guiControls.tornadoDetectionOverlay && tornadoOverlayCanvas)
