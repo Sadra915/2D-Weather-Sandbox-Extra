@@ -4947,6 +4947,8 @@ function tickOverlayScan()
         runSilentTornadoScan();
       updateEasFromPending(overlayScan.pending);
       const weatherEventsApi = window.WeatherSandbox && window.WeatherSandbox.weatherEvents;
+      if (weatherEventsApi && typeof weatherEventsApi.setEnabled === 'function')
+        weatherEventsApi.setEnabled(!!guiControls.weatherEventJournal);
       if (guiControls.weatherEventJournal && weatherEventsApi && typeof weatherEventsApi.detect === 'function') {
         weatherEventsApi.detect(overlayScan.pending, { iterNum: iterNum, simTime: (typeof simDateTime !== 'undefined' && simDateTime) ? simDateTime.toISOString() : null });
       }
