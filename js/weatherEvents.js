@@ -236,5 +236,18 @@
     }[ch]));
   }
 
-  return { createEngine, createPanel, types: TYPES.map(type => Object.assign({}, type)) };
+  const engine = createEngine();
+  const api = Object.assign({}, engine, {
+    createEngine,
+    createPanel,
+    types: TYPES.map(type => Object.assign({}, type))
+  });
+  if (typeof document !== 'undefined') {
+    const mount = function () { createPanel(engine, document); };
+    if (document.readyState === 'loading')
+      document.addEventListener('DOMContentLoaded', mount, { once: true });
+    else
+      mount();
+  }
+  return api;
 });
