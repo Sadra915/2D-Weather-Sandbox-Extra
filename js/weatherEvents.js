@@ -106,7 +106,7 @@
       groups.forEach(group => {
         const key = group.type.id + ':' + Math.round(group.x / Math.max(1, config.mergeDistance));
         seen.add(key);
-        let event = events.find(item => item.key === key && item.status === 'active');
+        let event = events.find(item => item.key === key && item.status !== 'ended');
         if (!event) {
           event = {
             id: 'wx-' + nextId++,
